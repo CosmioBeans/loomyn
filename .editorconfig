@@ -11,9 +11,8 @@ indent_size = 2
 
 [*.{cs,csx}]
 indent_size = 4
-end_of_line = crlf
 
-[*.{ps1,psm1}]
+[*.ps1]
 indent_size = 4
 end_of_line = crlf
 
@@ -51,11 +50,6 @@ dotnet_naming_symbols.private_fields.applicable_accessibilities = private
 dotnet_naming_style.underscore_camel.capitalization = camel_case
 dotnet_naming_style.underscore_camel.required_prefix = _
 
-# Tests use readable underscore names (Method_does_thing_when_condition).
-[hub/tests/**.cs]
-dotnet_diagnostic.CA1707.severity = none
-
-[*.cs]
 # Constants: PascalCase
 dotnet_naming_rule.constants_pascal.symbols = constants
 dotnet_naming_rule.constants_pascal.style = pascal
@@ -63,3 +57,7 @@ dotnet_naming_rule.constants_pascal.severity = warning
 dotnet_naming_symbols.constants.applicable_kinds = field, local
 dotnet_naming_symbols.constants.required_modifiers = const
 dotnet_naming_style.pascal.capitalization = pascal_case
+
+# Tests use readable underscore names (Method_does_thing_when_condition).
+[hub/tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
