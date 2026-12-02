@@ -1,6 +1,6 @@
 # Loomyn's hub as a systemd service (docs/guide/getting-started.md).
-# The published hub lives in /opt/loomyn; its bulb list (with keys) in /etc/loomyn/bulbs.json.
-# State (the home layout) goes to /var/lib/loomyn and logs to journald and /var/log/loomyn.
+# The published hub lives in /opt/loomyn. Its state (the lamps with their keys, and the home layout)
+# goes to /var/lib/loomyn and its logs to journald and /var/log/loomyn.
 [Unit]
 Description=Loomyn hub (API, live events, dashboard)
 Wants=network-online.target
@@ -15,6 +15,7 @@ WorkingDirectory=/opt/loomyn
 # Plain HTTP on the local network. Port 80 needs the capability below; or use
 # --urls http://0.0.0.0:8090 and drop it.
 ExecStart=/usr/bin/dotnet /opt/loomyn/Hub.Server.dll --urls http://0.0.0.0:80
+# Older hubs read their lamps from this file; the hub now imports it once, if it's there.
 Environment=Hub__BulbConfigPath=/etc/loomyn/bulbs.json
 Environment=DOTNET_NOLOGO=1
 EnvironmentFile=-/etc/loomyn/loomyn.env

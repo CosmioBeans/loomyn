@@ -8,11 +8,10 @@
     python tools/firmware/lamp.py restart <address>
     python tools/firmware/lamp.py update  <address> <image.uf2>
     python tools/firmware/lamp.py setup   <name> [--ssid NAME]     (PC joined to the lamp's own network)
-    python tools/firmware/lamp.py adopt   <name> <address>          (add it to the hub's bulb list)
+    python tools/firmware/lamp.py adopt   <name> <address> --hub http://<hub>   (add it to the hub)
 
-Files live in the config folder: `config/` in this repository, or wherever LOOMYN_CONFIG_DIR points.
-`lamps.local.json` holds each lamp's key; `bulbs.local.json` is the hub's bulb list. Both are ignored
-by git and hold secrets. This tool never prints a key. `setup` makes a new random key for the lamp,
+Keys live in the config folder: `config/lamps.local.json` in this repository, or wherever
+LOOMYN_CONFIG_DIR points. The file is ignored by git and holds secrets. This tool never prints a key. `setup` makes a new random key for the lamp,
 asks for the WiFi password without echoing it, and sends both to the lamp at 192.168.43.1 (the Beken
 chip's own access-point address).
 
@@ -39,7 +38,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = Path(os.environ.get("LOOMYN_CONFIG_DIR") or REPO / "config")
 KEYS = CONFIG / "lamps.local.json"  # each lamp's key, by MAC
-BULBS = CONFIG / "bulbs.local.json"  # the hub's bulb list
 SETUP_ADDRESS = "192.168.43.1"  # the BK7231T's access point; our firmware doesn't change it
 TIMEOUT = 10
 # The lamp answers once it has written and checked the whole image: about 11 s for 1.8 MB, just
@@ -173,31 +171,45 @@ def cmd_setup(args) -> None:
 
 
 def cmd_adopt(args) -> None:
-    """Add a set-up lamp to the hub's bulb list, or move a stock bulb of that name over to our driver.
+    """Give the hub a set-up lamp and its key (from the config folder).
 
-    A bulb that was already in the list (on the stock firmware) keeps its id, so the hub keeps its
-    name, room and scenes. A new lamp gets an id from its MAC address.
+    The hub checks that the lamp answers and takes the key, then adds it as a lamp with this name. A
+    lamp the hub already knows (the same MAC: say, one reset and set up again) gets its new key and
+    keeps its id, name, room and scenes; so does a stock bulb the hub had at the same address.
     """
+    hub = (args.hub or os.environ.get("LOOMYN_HUB") or "").rstrip("/")
+    if not hub:
+        sys.exit("Which hub? Give --hub http://<the hub's address>, or set LOOMYN_HUB.")
     info = call("GET", base(args.address) + "/api/info")
     if not info.get("claimed"):
         sys.exit(f"{args.address} isn't set up yet: run setup first.")
-    key = key_for(info).hex()
-    data = json.loads(BULBS.read_text(encoding="utf-8")) if BULBS.exists() else {"bulbs": []}
-    matches = [b for b in data["bulbs"] if b["name"] == args.name]
-    if len(matches) > 1:
-        sys.exit(f'{shown(BULBS)} has {len(matches)} bulbs named "{args.name}"; names must be unique.')
     if info.get("name") != args.name:
         print(f'Note: the lamp calls itself "{info.get("name")}".')
-    device_id = matches[0]["id"] if matches else "loomyn-" + info["mac"].replace(":", "").lower()
-    new = {"name": args.name, "id": device_id, "driver": "loomyn", "address": args.address, "key": key}
-    data["bulbs"] = [new if b is matches[0] else b for b in data["bulbs"]] if matches else data["bulbs"] + [new]
-    # One bulb per line, so the file stays easy to read and diff.
-    lines = ",\n".join("    " + json.dumps(b, separators=(",", ":")) for b in data["bulbs"])
-    BULBS.parent.mkdir(parents=True, exist_ok=True)
-    BULBS.write_text('{\n  "bulbs": [\n' + lines + "\n  ]\n}\n", encoding="utf-8")
-    action = "moved to our firmware, id kept" if matches else "added"
-    print(f"{args.name} ({info['mac']}) at {args.address}: {action} in {shown(BULBS)}. "
-          "Restart the hub (or copy the file to the hub's configuration) to pick it up.")
+    body = {"address": args.address, "key": key_for(info).hex(), "name": args.name}
+    status, device = hub_post(hub + "/api/devices", body)
+    if status == 201:
+        print(f"{args.name} ({info['mac']}) at {args.address}: added to the hub as lamp {device['lampId']}.")
+    else:
+        print(f"{info['mac']} at {args.address}: the hub already knew it as {device['id']}; it now has this key "
+              f"and keeps its name and room (lamp {device['lampId']}).")
+
+
+def hub_post(url: str, body: dict) -> tuple[int, dict]:
+    """POST JSON to the hub; on a refusal, exit with the hub's reasons (never the body: it has a key)."""
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            return response.status, json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        try:
+            problem = json.loads(error.read() or b"{}")
+        except ValueError:
+            problem = {}
+        reasons = [m for messages in (problem.get("errors") or {}).values() for m in messages]
+        sys.exit(f"The hub refused: {' '.join(reasons) or problem.get('title') or error.code}")
+    except urllib.error.URLError as error:
+        sys.exit(f"{url}: {error.reason}")
 
 
 def shown(path: Path) -> str:
@@ -234,6 +246,7 @@ def main() -> None:
     p = sub.add_parser("adopt")
     p.add_argument("name")
     p.add_argument("address")
+    p.add_argument("--hub", help="the hub's address, such as http://192.168.1.10 (or set LOOMYN_HUB)")
     p.set_defaults(handler=cmd_adopt)
     args = parser.parse_args()
     args.handler(args)

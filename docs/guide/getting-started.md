@@ -3,7 +3,7 @@
 Loomyn replaces your smart bulbs' cloud firmware with its own and gives them a fast, private
 dashboard on your own network. The bulbs, the hub and the dashboard never need the internet.
 
-> **Early days.** Installing means building from source and keeping one configuration file. A Docker
+> **Early days.** Installing means building from source and setting lamps up from a terminal. A Docker
 > image, a setup wizard, and adding and updating lamps from the dashboard are on the
 > [roadmap](../../README.md#roadmap).
 
@@ -43,18 +43,14 @@ sudo cp -r artifacts/publish/loomyn/. /opt/loomyn/     # copied over from the bu
 sudo cp deploy/linux/loomyn.service /etc/systemd/system/
 ```
 
-Create `/etc/loomyn/bulbs.json` with an empty list for now, readable by the hub only (you'll add
-lamps to it in step 4):
-
 ```bash
-echo '{ "bulbs": [] }' | sudo tee /etc/loomyn/bulbs.json
-sudo chown root:loomyn /etc/loomyn/bulbs.json && sudo chmod 0640 /etc/loomyn/bulbs.json
 sudo systemctl daemon-reload && sudo systemctl enable --now loomyn
 ```
 
 Open `http://<the hub's address>/`: the dashboard appears, with no lamps yet. The service unit runs
-the hub under its own locked account in systemd's sandbox; its home layout lives in
-`/var/lib/loomyn` and its logs in journald and `/var/log/loomyn`.
+the hub under its own locked account in systemd's sandbox. Its state folder, `/var/lib/loomyn`,
+holds your lamps and their keys (`devices.json`, readable by the hub only) and your rooms, names and
+scenes (`home.json`); its logs go to journald and `/var/log/loomyn`.
 
 ## 3. Put Loomyn's firmware on your bulbs
 
@@ -78,5 +74,6 @@ dashboard.
 - **Block the bulbs' internet access** at your router: they don't need it.
 - **There is no sign-in yet.** Anyone on your network can change the lights. Don't open the hub to the
   internet; reach it from outside through your own VPN.
-- Keep a copy of `/etc/loomyn/bulbs.json` and `/var/lib/loomyn/home.json` somewhere safe: the first
-  holds your lamps' keys, the second your rooms, names and scenes.
+- **Back up `/var/lib/loomyn`** and keep the copy as safe as a password: it holds your lamps' keys as
+  well as your rooms, names and scenes. (Lost keys aren't a disaster: reset each lamp with five
+  flicks and add it again.)

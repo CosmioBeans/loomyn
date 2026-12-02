@@ -28,5 +28,11 @@ sudo rsync -a --delete artifacts/publish/loomyn/ /opt/loomyn/     # copied over 
 sudo systemctl start loomyn
 ```
 
-The home layout (`/var/lib/loomyn/home.json`) and the bulb list (`/etc/loomyn/bulbs.json`) are not
-touched. Open dashboards reconnect by themselves.
+The state folder (`/var/lib/loomyn`: your lamps, their keys, rooms, names and scenes) is not touched.
+Open dashboards reconnect by themselves.
+
+**From a hub that read `/etc/loomyn/bulbs.json`:** at its first start the new hub copies that list
+into `/var/lib/loomyn/devices.json` once, and from then on keeps the list itself (add and change lamps
+with `lamp.py adopt` and the device API, as in [adding lamps](adding-lamps.md)). It no longer reads
+`bulbs.json` and says so in its log at each start; delete the file once you won't go back to the older
+hub.

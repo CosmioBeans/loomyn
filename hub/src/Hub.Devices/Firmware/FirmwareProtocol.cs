@@ -61,6 +61,31 @@ public static class FirmwareProtocol
             ?? throw new FormatException("The lamp's info has no session.");
     }
 
+    /// <summary>
+    /// GET /api/info: {"firmware":"loomyn","version":"0.4.0","name":"Desk lamp","mac":"a1:b2:…",
+    /// "claimed":true,"session":"…", …}; "model" from firmware 0.5.0. Throws FormatException for
+    /// anything that isn't a Loomyn lamp's info.
+    /// </summary>
+    public static LampInfo ParseInfo(string infoJson)
+    {
+        using var doc = JsonDocument.Parse(infoJson);
+        var root = doc.RootElement;
+        var firmware = Text(root, "firmware");
+        if (firmware is not ("loomyn" or "home-lighting")) throw new FormatException("Not a Loomyn lamp.");
+        var mac = Text(root, "mac") is { } m && m.Length == 17 ? m.ToLowerInvariant()
+            : throw new FormatException("The lamp's info has no MAC address.");
+        return new LampInfo(
+            firmware,
+            Text(root, "version") ?? "",
+            mac,
+            Text(root, "model"),
+            Text(root, "name"),
+            root.TryGetProperty("claimed", out var claimed) && claimed.ValueKind == JsonValueKind.True);
+    }
+
+    static string? Text(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
     public static string Sha256Hex(ReadOnlySpan<byte> content) =>
         Convert.ToHexStringLower(SHA256.HashData(content));
 

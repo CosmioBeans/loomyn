@@ -6,15 +6,20 @@ using Microsoft.Extensions.Logging;
 
 namespace Hub.Devices.Tuya;
 
-/// <summary>Connection details for one stock-firmware bulb (from config/bulbs.local.json).</summary>
-public sealed record TuyaBulbConfig(string Name, string Id, string Ip, string Key, string Version);
+/// <summary>Connection details for one stock-firmware bulb (from the hub's device list).</summary>
+/// <param name="Name">What the logs call the bulb.</param>
+public sealed record TuyaBulbConfig(string Name, string Id, string Ip, string Key, string Version)
+{
+    public override string ToString() => $"{Name} ({Id}) at {Ip}";   // never the key
+}
 
 /// <summary>
 /// Driver for the stock Sylvania/Tuya firmware (protocol 3.3, TCP 6668).
 /// Data points: 20 power, 21 mode, 22 white brightness 10-1000, 23 color temp 0-1000,
 /// 24 color HHHHSSSSVVVV (hue 0-360, sat 0-1000, value 10-1000).
+/// One connection at a time: <see cref="DisposeAsync"/> lets an exchange in flight finish first.
 /// </summary>
-public sealed class TuyaDriver(TuyaBulbConfig config, ILogger<TuyaDriver> log) : IBulbDriver, IDisposable
+public sealed class TuyaDriver(TuyaBulbConfig config, ILogger<TuyaDriver> log) : IBulbDriver, IDisposable, IAsyncDisposable
 {
     const int Port = 6668;                       // fixed by the stock firmware
     const int MinK = 2700, MaxK = 6500;
@@ -28,17 +33,34 @@ public sealed class TuyaDriver(TuyaBulbConfig config, ILogger<TuyaDriver> log) :
     readonly SemaphoreSlim _gate = new(1, 1);    // one connection per bulb at a time
     uint _seq = 1;
     BulbState? _last;
+    bool _closed;
 
     public string DriverName => "tuya-3.3";
 
     public BulbCapabilities Capabilities { get; } = new(MinK, MaxK, Color: true);
 
-    public void Dispose() => _gate.Dispose();
+    /// <summary>At shutdown: whatever is in flight is being cancelled anyway.</summary>
+    public void Dispose()
+    {
+        _closed = true;
+        _gate.Dispose();
+    }
+
+    /// <summary>
+    /// When the bulb is removed or its details change: waits for an exchange in flight, then closes.
+    /// Anything still queued then answers offline without touching the network.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync();
+        _closed = true;
+        _gate.Release();
+    }
 
     public async Task<BulbState> GetStateAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        try { return _last = ToState(await QueryAsync(ct)); }
+        try { return _closed ? BulbState.Offline(_last) : _last = ToState(await QueryAsync(ct)); }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.StatusQueryFailed(config.Name, ex);
@@ -52,6 +74,7 @@ public sealed class TuyaDriver(TuyaBulbConfig config, ILogger<TuyaDriver> log) :
         await _gate.WaitAsync(ct);
         try
         {
+            if (_closed) return BulbState.Offline(_last);
             var started = Stopwatch.GetTimestamp();
             for (var attempt = 0; ; attempt++)
             {

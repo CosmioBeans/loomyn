@@ -63,6 +63,43 @@ public class HomeEditsTests
     // ---- rooms ----
 
     [Fact]
+    public void AddLamp_gives_a_new_device_a_lamp_with_a_unique_name()
+    {
+        var added = Assert.IsType<Edited>(HomeEdits.AddLamp(NewHome(), "loomyn-02000000000d", "lamp a"));
+
+        Assert.Equal("lamp-a-2", added.Id);
+        Assert.Equal(("lamp a 2", "loomyn-02000000000d", null), (added.Layout.Lamp(added.Id)!.Name, added.Layout.Lamp(added.Id)!.DeviceId, added.Layout.Lamp(added.Id)!.RoomId));
+    }
+
+    [Fact]
+    public void AddLamp_leaves_a_device_that_already_has_a_lamp_alone()
+    {
+        var home = NewHome();
+
+        var edited = Assert.IsType<Edited>(HomeEdits.AddLamp(home, "DEV-B", "Another"));
+
+        Assert.Same(home, edited.Layout);
+        Assert.Equal("lamp-b", edited.Id);
+    }
+
+    [Fact]
+    public void RemoveDevice_takes_its_lamp_out_of_zones_and_scenes_and_drops_emptied_scenes()
+    {
+        var home = Ok(HomeEdits.AddZone(Furnished(), "Ends", ["lamp-a", "lamp-c"]));
+
+        var edited = Assert.IsType<Edited>(HomeEdits.RemoveDevice(home, "dev-c"));
+
+        Assert.Null(edited.Layout.Lamp("lamp-c"));
+        Assert.Equal(["lamp-a"], edited.Layout.Zone("ends")!.LampIds);
+        Assert.Null(edited.Layout.Scene("night"));                 // only lamp C was in it
+        Assert.Equal(2, edited.Layout.Scene("evening")!.Lights.Count);
+        Assert.Same(home, Ok(HomeEdits.RemoveDevice(home, "dev-z")));
+
+        var both = Ok(HomeEdits.RemoveDevice(home, "dev-a"));
+        Assert.Equal(["lamp-b"], both.Scene("evening")!.Lights.Select(l => l.LampId));
+    }
+
+    [Fact]
     public void AddRoom_makes_the_id_from_the_name()
     {
         var edit = Assert.IsType<Edited>(HomeEdits.AddRoom(NewHome(), "  Living room "));

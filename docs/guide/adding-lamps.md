@@ -35,19 +35,16 @@ python -I tools/firmware/lamp.py info 192.168.1.40
 ## 3. Add it to the hub
 
 ```bash
-python -I tools/firmware/lamp.py adopt "Desk lamp" 192.168.1.40
+python -I tools/firmware/lamp.py adopt "Desk lamp" 192.168.1.40 --hub http://<the hub's address>
 ```
 
-This adds the lamp to `config/bulbs.local.json` (the hub's bulb list) with its key. If a bulb of that
-name is already in the list on the stock firmware, it's moved over to Loomyn's driver and keeps its
-id, so its room and scenes stay.
+This sends the hub the lamp's address and key (from `config/lamps.local.json`). The hub checks that
+the lamp answers and takes the key, keeps both in its state folder, and adds the lamp straight away:
+no restart. (Set `LOOMYN_HUB` to the hub's address to leave out `--hub`.)
 
-Then give the hub the new list and restart it:
-
-```bash
-scp config/bulbs.local.json you@hub:/tmp/bulbs.json
-ssh you@hub 'sudo install -o root -g loomyn -m 0640 /tmp/bulbs.json /etc/loomyn/bulbs.json && rm /tmp/bulbs.json && sudo systemctl restart loomyn'
-```
+If the hub already knows the lamp (the same MAC address: say, you reset it and set it up again), it
+gets the new key and keeps its name, room and scenes. So does a bulb the hub had on its stock firmware
+at the same address.
 
 The lamp appears in the dashboard under "Not in a room". Use **Edit** to put it in a room and **Blink**
 to check which bulb it is.
@@ -56,7 +53,19 @@ to check which bulb it is.
 
 Switch the lamp off and on **five times quickly** (each time on for under 4 seconds). It blinks three
 times and returns to setup mode: its WiFi, key and name are forgotten (the light is kept), and it opens
-`loomyn-xxxx` again. Set it up again from step 1; `adopt` then updates its key in the hub's list.
+`loomyn-xxxx` again. Set it up again from step 1; `adopt` then gives the hub its new key.
+
+## Changing a lamp's address, or removing it
+
+The hub's device API does both (there's no sign-in yet, so anyone on your network can too):
+
+```bash
+curl -X PATCH http://<hub>/api/devices/<id> -H 'Content-Type: application/json' -d '{"address": "192.168.1.41"}'
+curl -X DELETE http://<hub>/api/devices/<id>
+```
+
+`curl http://<hub>/api/devices` lists the ids, addresses and MAC addresses (never the keys). Removing a
+lamp also takes it out of its room, zones and scenes. It keeps its key until you reset it.
 
 If a lamp loses your WiFi for 5 minutes (a new router, a changed password), it opens `loomyn-xxxx` as
 well while it keeps trying. On that network it still accepts only signed requests.

@@ -11,6 +11,9 @@ internal static partial class FirmwareLog
     [LoggerMessage(EventId = 1201, Level = LogLevel.Debug, Message = "{Bulb} did not answer a status query")]
     public static partial void StatusQueryFailed(this ILogger logger, string bulb, Exception exception);
 
+    [LoggerMessage(EventId = 1202, Level = LogLevel.Debug, Message = "{Bulb} did not answer as a Loomyn lamp")]
+    public static partial void InfoQueryFailed(this ILogger logger, string bulb, Exception exception);
+
     [LoggerMessage(EventId = 2201, Level = LogLevel.Information, Message = "{Bulb} applied {Command} in {ElapsedMs} ms")]
     public static partial void CommandApplied(this ILogger logger, string bulb, string command, long elapsedMs);
 

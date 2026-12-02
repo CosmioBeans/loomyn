@@ -30,6 +30,48 @@ public static class HomeEdits
         return news.Count == 0 ? layout : layout with { Lamps = lamps };
     }
 
+    /// <summary>
+    /// Adds an unassigned lamp for a device just added to the hub; the name is made unique. A device
+    /// that already has a lamp keeps it.
+    /// </summary>
+    public static EditResult AddLamp(HomeLayout layout, string deviceId, string name)
+    {
+        var next = Adopt(layout, [new DeviceSummary(deviceId, name)], out var added);
+        if (added is [var lamp]) return new Edited(next, $"added lamp \"{lamp.Name}\" ({lamp.Id}) for device {deviceId}", lamp.Id);
+        var existing = layout.Lamps.First(l => HomeLayout.SameId(l.DeviceId, deviceId));
+        return new Edited(layout, $"device {deviceId} already has lamp {existing.Id}", existing.Id);
+    }
+
+    /// <summary>
+    /// Takes out the lamp of a device removed from the hub: from its room, its zones and its scenes.
+    /// A scene left with no lamps is deleted.
+    /// </summary>
+    public static EditResult RemoveDevice(HomeLayout layout, string deviceId)
+    {
+        var gone = layout.Lamps.Where(l => HomeLayout.SameId(l.DeviceId, deviceId)).Select(l => l.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (gone.Count == 0) return new Edited(layout, $"device {deviceId} had no lamp", "");
+
+        var scenes = new List<Scene>();
+        var scenesGone = 0;
+        foreach (var s in layout.Scenes)
+        {
+            var kept = s.Lights.Where(l => !gone.Contains(l.LampId)).ToList();
+            if (kept.Count == s.Lights.Count) scenes.Add(s);
+            else if (kept.Count == 0) scenesGone++;
+            else scenes.Add(s with { Lights = kept });
+        }
+        var next = layout with
+        {
+            Lamps = [.. layout.Lamps.Where(l => !gone.Contains(l.Id))],
+            Zones = [.. layout.Zones.Select(z => z.LampIds.Any(gone.Contains) ? z with { LampIds = [.. z.LampIds.Where(id => !gone.Contains(id))] } : z)],
+            Scenes = scenes,
+        };
+        return new Edited(next,
+            $"removed lamp {string.Join(", ", gone)} with device {deviceId} ({Count(scenesGone, "empty scene")} deleted)",
+            gone.First());
+    }
+
     /// <summary>Drops references to things that no longer exist (after a hand edit of the file).</summary>
     public static HomeLayout Repair(HomeLayout layout, out IReadOnlyList<string> fixes)
     {

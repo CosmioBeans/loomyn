@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 """
-Fetch the local keys of new stock (Tuya) bulbs from the Sylvania cloud and add them to
-config/bulbs.local.json, without ever printing a key (docs/guide/stock-bulbs.md).
+Fetch the local keys of new stock (Tuya) bulbs from the Sylvania cloud, keep them in
+config/bulbs.local.json and add the bulbs to the hub, without ever printing a key
+(docs/guide/stock-bulbs.md).
 
 It uses FlagX/ha-ledvance-tuya-resync-localkey (MIT), downloaded at a pinned commit and reviewed:
 pass its folder. That code only signs in and lists devices here; nothing else is called.
 
     <venv>\\Scripts\\python.exe -I tools\\tuya\\fetch-keys.py <flagx-folder> config\\bulbs.local.json \\
-        <deviceId>=<ip> [<deviceId>=<ip> ...]
+        <deviceId>=<ip> [<deviceId>=<ip> ...] [--hub http://<hub>]
 
 The account owner types the Sylvania email and password; they are not stored, logged or printed.
-Bulbs already in the config are left alone. Afterwards, restart the hub: it adds each new bulb as
-a lamp.
+Bulbs already in the config keep their entries. With --hub (or LOOMYN_HUB set), each bulb named is
+also added to the hub, which checks it answers with its key and adds it as a lamp.
 """
 
 import getpass
 import importlib
 import json
+import os
 import pathlib
 import re
 import sys
+import urllib.error
+import urllib.request
 
 SYLVANIA_ENDPOINT = "https://a1.tuyaus.com/api.json"  # the US Sylvania cloud
 SYLVANIA_COUNTRY_CODE = 1
@@ -44,12 +48,38 @@ def write_config(path: pathlib.Path, bulbs: list[dict]) -> None:
     temp.replace(path)
 
 
+def add_to_hub(hub: str, bulb: dict) -> str:
+    """Adds one bulb to the hub; returns what happened, in words (never the key)."""
+    body = {"driver": "tuya", "id": bulb["id"], "address": bulb["ip"], "key": bulb["key"], "name": bulb["name"]}
+    request = urllib.request.Request(hub + "/api/devices", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return "added to the hub" if response.status == 201 else "already in the hub; key updated"
+    except urllib.error.HTTPError as error:
+        try:
+            problem = json.loads(error.read() or b"{}")
+        except ValueError:
+            problem = {}
+        reasons = [m for messages in (problem.get("errors") or {}).values() for m in messages]
+        return f"the hub refused it: {' '.join(reasons) or problem.get('title') or error.code}"
+    except urllib.error.URLError as error:
+        return f"the hub didn't answer: {error.reason}"
+
+
 def main() -> None:
-    if len(sys.argv) < 4:
+    args = sys.argv[1:]
+    hub = os.environ.get("LOOMYN_HUB", "")
+    if "--hub" in args:
+        at = args.index("--hub")
+        hub = args[at + 1] if at + 1 < len(args) else ""
+        del args[at:at + 2]
+    hub = hub.rstrip("/")
+    if len(args) < 3:
         sys.exit(__doc__)
-    flagx = pathlib.Path(sys.argv[1]).resolve()
-    config_path = pathlib.Path(sys.argv[2]).resolve()
-    wanted = dict(arg.split("=", 1) for arg in sys.argv[3:])  # device id -> IP
+    flagx = pathlib.Path(args[0]).resolve()
+    config_path = pathlib.Path(args[1]).resolve()
+    wanted = dict(arg.split("=", 1) for arg in args[2:])  # device id -> IP
 
     sys.path.insert(0, str(flagx))
     api_module = importlib.import_module("pyscript_modules.tuya.api")
@@ -78,7 +108,7 @@ def main() -> None:
 
     config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {"bulbs": []}
     bulbs: list[dict] = config["bulbs"]
-    known = {b["id"] for b in bulbs}
+    known = {b["id"]: b for b in bulbs}
     added = []
     for device_id, ip in wanted.items():
         if device_id in known:
@@ -87,12 +117,19 @@ def main() -> None:
             print(f"  {device_id} isn't on this account; skipped.")
         else:
             name, key = on_account[device_id]
-            bulbs.append({"name": name, "id": device_id, "ip": ip, "key": key, "version": "3.3"})
+            known[device_id] = {"name": name, "id": device_id, "ip": ip, "key": key, "version": "3.3"}
+            bulbs.append(known[device_id])
             added.append(f"{name} ({ip})")
 
     if added:
         write_config(config_path, bulbs)
-    print(f"\nAdded {len(added)}: {', '.join(added) or 'none'}. Keys went to {config_path.name} only.")
+    print(f"\nAdded {len(added)}: {', '.join(added) or 'none'}. Keys went to {config_path.name}.")
+    if hub:
+        for device_id in wanted:
+            if device_id in known:
+                print(f"  {known[device_id]['name']}: {add_to_hub(hub, known[device_id])}")
+    else:
+        print("To add them to the hub, run this again with --hub http://<the hub's address>.")
     input("Press Enter to close.")
 
 

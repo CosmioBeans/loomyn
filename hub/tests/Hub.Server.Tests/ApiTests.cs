@@ -15,11 +15,12 @@ using Microsoft.Extensions.Hosting;
 namespace Hub.Server.Tests;
 
 /// <summary>
-/// The HTTP API end to end: the real hub, hosted in-process, with three fake bulbs and a fresh
-/// state directory per test. (One class, so hubs start one at a time: Program sets Serilog's
-/// static logger.)
+/// The HTTP API end to end: the real hub, hosted in-process, with fake bulbs on a fake network and a
+/// fresh state folder per test. Each hub starts by importing a bulb list from an older hub: two lamps
+/// on Loomyn's firmware and a stock bulb. (One class, in several files, so hubs start one at a time:
+/// Program sets Serilog's static logger.)
 /// </summary>
-public sealed class ApiTests : IAsyncDisposable
+public sealed partial class ApiTests : IAsyncDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -29,24 +30,43 @@ public sealed class ApiTests : IAsyncDisposable
     private static readonly string[] BedroomFirst = ["bedroom", "living-room"];
     private static readonly string[] BothEnds = ["lamp-a", "lamp-c"];
 
+    private const string StockKey = "0123456789abcdef";
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "hub-tests", Guid.NewGuid().ToString("N"));
     private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _http;
+    private readonly FakeNetwork _network = new();
     private readonly FakeBulb _a, _b, _c;
 
     public ApiTests()
     {
-        var (devices, a, b, c) = FakeBulb.Three();
-        (_a, _b, _c) = (a, b, c);
+        _a = _network.Plug("10.0.0.1", new FakeBulb { Mac = "02:00:00:00:00:0a", Key = FakeBulb.KeyOf(0xa) });
+        _b = _network.Plug("10.0.0.2", new FakeBulb { Mac = "02:00:00:00:00:0b", Key = FakeBulb.KeyOf(0xb) });
+        _c = _network.Plug("10.0.0.3", new FakeBulb { Key = StockKey });
+
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(BulbList, $$"""
+            { "bulbs": [
+              { "name": "Lamp A", "id": "dev-a", "driver": "loomyn", "address": "10.0.0.1", "key": "{{_a.Key}}" },
+              { "name": "Lamp B", "id": "dev-b", "driver": "home-lighting", "address": "10.0.0.2", "key": "{{_b.Key}}" },
+              { "name": "Lamp C", "id": "dev-c", "ip": "10.0.0.3", "key": "{{StockKey}}", "version": "3.3" }
+            ] }
+            """);
+
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
-            host.UseSetting("Hub:StateDirectory", _dir);
+            host.UseSetting("Hub:StateDirectory", StateDir);
+            host.UseSetting("Hub:BulbConfigPath", BulbList);
             host.UseSetting("Hub:LogFiles", "false");
             host.UseSetting("Hub:BlinkMilliseconds", "1");
-            host.ConfigureTestServices(services => services.AddSingleton(devices));
+            host.ConfigureTestServices(services => services.AddSingleton<IBulbDriverFactory>(_network));
         });
         _http = _factory.CreateClient();
     }
+
+    private string StateDir => Path.Combine(_dir, "state");
+
+    private string BulbList => Path.Combine(_dir, "bulbs.json");
 
     public async ValueTask DisposeAsync()
     {
@@ -76,7 +96,7 @@ public sealed class ApiTests : IAsyncDisposable
 
         Assert.Equal(["lamp-a", "lamp-b", "lamp-c"], home!.Lamps.Select(l => l.Id));
         Assert.Empty(home.Rooms);
-        Assert.True(File.Exists(Path.Combine(_dir, "home.json")));
+        Assert.True(File.Exists(Path.Combine(StateDir, "home.json")));
     }
 
     [Fact]

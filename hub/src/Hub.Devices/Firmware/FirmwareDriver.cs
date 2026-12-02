@@ -7,16 +7,22 @@ using Microsoft.Extensions.Logging;
 
 namespace Hub.Devices.Firmware;
 
-/// <summary>Connection details for one lamp running our firmware (from config/bulbs.local.json).</summary>
+/// <summary>Connection details for one lamp running our firmware (from the hub's device list).</summary>
+/// <param name="Name">What the logs call the lamp.</param>
 /// <param name="Key">The lamp's 32-byte key as 64 hex digits (made by tools/firmware/lamp.py setup).</param>
-public sealed record FirmwareBulbConfig(string Name, string Id, string Address, string Key);
+public sealed record FirmwareBulbConfig(string Name, string Id, string Address, string Key)
+{
+    public override string ToString() => $"{Name} ({Id}) at {Address}";   // never the key
+}
 
 /// <summary>
 /// Driver for our own firmware: GET /api/state to read, signed POST /api/state to
 /// change. The lamp's session is read from /api/info and read again whenever the lamp refuses a
 /// signature (it restarted). Counters come from the clock, so they keep going up across hub restarts.
+/// One request at a time: <see cref="DisposeAsync"/> lets a request in flight finish first, so a
+/// driver being replaced never overlaps the one replacing it.
 /// </summary>
-public sealed class FirmwareDriver : IBulbDriver, IDisposable
+public sealed class FirmwareDriver : IBulbDriver, ILampIdentity, IDisposable, IAsyncDisposable
 {
     const string StatePath = "/api/state";
     static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
@@ -30,6 +36,7 @@ public sealed class FirmwareDriver : IBulbDriver, IDisposable
     string? _session;
     long _counter;
     BulbState? _last;
+    bool _closed;
 
     public FirmwareDriver(FirmwareBulbConfig config, ILogger<FirmwareDriver> log,
         HttpMessageHandler? handler = null, TimeProvider? time = null)
@@ -50,20 +57,79 @@ public sealed class FirmwareDriver : IBulbDriver, IDisposable
 
     public BulbCapabilities Capabilities { get; } = new(FirmwareProtocol.MinK, FirmwareProtocol.MaxK, Color: true);
 
+    /// <summary>At shutdown: whatever is in flight is being cancelled anyway.</summary>
     public void Dispose()
     {
+        _closed = true;
         _http.Dispose();
         _gate.Dispose();
+    }
+
+    /// <summary>
+    /// When the lamp is removed or its details change: waits for a request in flight, then closes.
+    /// Anything still queued then answers offline without touching the network.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            _closed = true;
+            _http.Dispose();
+        }
+        finally { _gate.Release(); }
     }
 
     public async Task<BulbState> GetStateAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        try { return _last = await ReadStateAsync(ct); }
+        try
+        {
+            if (_closed) return BulbState.Offline(_last);
+            return _last = await ReadStateAsync(ct);
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested && IsTransport(ex))
         {
             _log.StatusQueryFailed(_config.Name, ex);
             return _last = BulbState.Offline(_last);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<LampInfo?> ReadInfoAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_closed) return null;
+            var info = await _http.GetStringAsync("/api/info", ct);
+            _session = FirmwareProtocol.ParseSession(info);
+            return FirmwareProtocol.ParseInfo(info);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && IsTransport(ex))
+        {
+            _log.InfoQueryFailed(_config.Name, ex);
+            return null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<KeyCheck> CheckKeyAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_closed) return KeyCheck.NoAnswer;
+            // An empty change. The lamp checks the signature before it reads the body, so with the
+            // right key it answers "nothing to change" (400) and with a wrong one 401 (409 if it has
+            // no key at all); the light stays as it is either way.
+            var (status, _) = await SendSignedAsync(StatePath, "", ct);
+            return status is HttpStatusCode.BadRequest || (int)status is >= 200 and < 300 ? KeyCheck.Accepted : KeyCheck.Refused;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && IsTransport(ex))
+        {
+            _log.InfoQueryFailed(_config.Name, ex);
+            return KeyCheck.NoAnswer;
         }
         finally { _gate.Release(); }
     }
@@ -73,6 +139,7 @@ public sealed class FirmwareDriver : IBulbDriver, IDisposable
         await _gate.WaitAsync(ct);
         try
         {
+            if (_closed) return BulbState.Offline(_last);
             var body = FirmwareProtocol.CommandBody(command);
             if (body is null) return _last = await ReadStateAsync(ct);
             var started = Stopwatch.GetTimestamp();
@@ -97,6 +164,14 @@ public sealed class FirmwareDriver : IBulbDriver, IDisposable
 
     async Task<BulbState> SignedPostAsync(string path, string body, CancellationToken ct)
     {
+        var (status, text) = await SendSignedAsync(path, body, ct);
+        if ((int)status is >= 200 and < 300) return FirmwareProtocol.ParseState(text, _time.GetUtcNow());
+        throw new LampRefusedException($"{_config.Name} refused the command: {(int)status} {ErrorText(text)}");
+    }
+
+    /// <summary>A signed POST; once more with a fresh session if the lamp refuses the signature (it restarted).</summary>
+    async Task<(HttpStatusCode Status, string Text)> SendSignedAsync(string path, string body, CancellationToken ct)
+    {
         for (var attempt = 0; ; attempt++)
         {
             _session ??= FirmwareProtocol.ParseSession(await _http.GetStringAsync("/api/info", ct));
@@ -114,17 +189,14 @@ public sealed class FirmwareDriver : IBulbDriver, IDisposable
 
             using var response = await _http.SendAsync(request, ct);
             var text = await response.Content.ReadAsStringAsync(ct);
-            if (response.IsSuccessStatusCode) return FirmwareProtocol.ParseState(text, _time.GetUtcNow());
-
-            var reason = ErrorText(text);
             if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
             {
                 // Most likely the lamp restarted (new session). Read it again and retry once.
-                _log.SessionRenewed(_config.Name, reason);
+                if (_log.IsEnabled(LogLevel.Information)) _log.SessionRenewed(_config.Name, ErrorText(text));
                 _session = null;
                 continue;
             }
-            throw new LampRefusedException($"{_config.Name} refused the command: {(int)response.StatusCode} {reason}");
+            return (response.StatusCode, text);
         }
     }
 

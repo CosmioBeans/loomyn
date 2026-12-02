@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Hub.Core.Home;
 using Hub.Server;
 using Hub.Server.Api;
 using Hub.Server.Bulbs;
@@ -49,23 +50,37 @@ try
     builder.Services.AddHealthChecks();
     builder.Services.AddProblemDetails();
 
-    // Bulbs (devices and their keys) and the home layout.
-    builder.Services.AddSingleton(sp => BulbDevices.FromConfig(
-        sp.GetRequiredService<IConfiguration>(), builder.Environment, sp.GetRequiredService<ILoggerFactory>()));
+    // The devices (with their keys) and the home layout, both in the state folder; the live drivers.
     builder.Services.AddSingleton(TimeProvider.System);
-    builder.Services.AddSingleton<BulbRegistry>();
-    builder.Services.AddHostedService(sp => sp.GetRequiredService<BulbRegistry>());
     builder.Services.AddSingleton(sp =>
     {
-        // On the server systemd sets STATE_DIRECTORY (StateDirectory=hub); on this PC, local/state.
+        // A bulb list from an older hub, imported once when there's no device list yet.
         var config = sp.GetRequiredService<IConfiguration>();
-        var stateDirectory = Environment.GetEnvironmentVariable("STATE_DIRECTORY")
-            ?? Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath,
-                config.GetValue<string>("Hub:StateDirectory") ?? "state"));
-        return new HomeStore(stateDirectory,
-            sp.GetRequiredService<BulbDevices>().All.Select(d => d.Summary),
+        var importPath = config.GetValue<string>("Hub:BulbConfigPath") is { Length: > 0 } path
+            ? Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, path))
+            : null;
+        return new DeviceStore(StateDirectory(config), importPath,
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DeviceStore>>());
+    });
+    builder.Services.AddSingleton(sp =>
+    {
+        // A device without a lamp gets one: named from the imported bulb list on the first start.
+        var devices = sp.GetRequiredService<DeviceStore>();
+        return new HomeStore(StateDirectory(sp.GetRequiredService<IConfiguration>()),
+            devices.Current.Devices.Select(d => new DeviceSummary(d.Id, devices.ImportedNames.GetValueOrDefault(d.Id) ?? "Lamp")),
             sp.GetRequiredService<ILogger<HomeStore>>());
     });
+    builder.Services.AddSingleton<IBulbDriverFactory, BulbDriverFactory>();
+    builder.Services.AddSingleton(sp =>
+    {
+        var layout = sp.GetRequiredService<HomeStore>().Current;
+        return BulbDevices.Open(sp.GetRequiredService<DeviceStore>().Current, sp.GetRequiredService<IBulbDriverFactory>(),
+            deviceId => layout.Lamps.FirstOrDefault(l => string.Equals(l.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))?.Name);
+    });
+    builder.Services.AddSingleton<BulbRegistry>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<BulbRegistry>());
+    builder.Services.AddSingleton<DeviceManager>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManager>());
     builder.Services.AddSingleton<Lamps>();
 
     var app = builder.Build();
@@ -83,6 +98,7 @@ try
     app.MapHealthChecks("/healthz");
     app.MapHomeApi();
     app.MapLampApi();
+    app.MapDeviceApi();
     app.MapEventStream();
 
     // The dashboard is a single-page app: unknown API paths are 404s; any other
@@ -93,10 +109,17 @@ try
     var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
     app.Logger.HubStarting(version, app.Environment.EnvironmentName, logDirectory);
 
-    // Open the home layout now, so a new bulb is adopted (and logged) at start-up, not on first use.
+    // Open the device list and the home layout now, so an import or a new lamp is logged at start-up,
+    // not on first use.
     app.Services.GetRequiredService<HomeStore>();
 
     app.Run();
+
+    // On the server systemd sets STATE_DIRECTORY (StateDirectory=loomyn); on a development PC, local/state.
+    string StateDirectory(IConfiguration config) =>
+        Environment.GetEnvironmentVariable("STATE_DIRECTORY")
+        ?? Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath,
+            config.GetValue<string>("Hub:StateDirectory") ?? "state"));
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {

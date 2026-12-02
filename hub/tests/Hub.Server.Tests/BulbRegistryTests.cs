@@ -101,6 +101,44 @@ public sealed class BulbRegistryTests : IDisposable
     }
 
     [Fact]
+    public async Task An_answer_from_a_driver_replaced_meanwhile_is_ignored()
+    {
+        var late = new LateBulb();
+        using var devices = new BulbDevices([new BulbDevice("dev-b", "Lamp B", late)]);
+        using var registry = new BulbRegistry(devices, new ConfigurationBuilder().Build(), NullLogger<BulbRegistry>.Instance, _time);
+
+        var polling = registry.PollAsync(Ct);
+        await devices.ReplaceAsync(new BulbDevice("dev-b", "Lamp B", new FakeBulb { Silent = true }));
+        late.Answer.SetResult(new BulbState(true, true, LightMode.White, 7, 3000, 0, 0, _time.Now));
+        await polling;
+
+        Assert.False(registry.State("dev-b").Online);   // never heard from the bulb's current driver
+        await registry.RefreshAsync("dev-b", Ct);
+        Assert.False(registry.State("dev-b").Online);
+    }
+
+    [Fact]
+    public async Task A_removed_bulb_is_forgotten()
+    {
+        await PollAfter(0);
+        Assert.True(Online);
+
+        _registry.Forget("dev-a");
+
+        Assert.False(Online);
+    }
+
+    /// <summary>A driver whose answer comes when the test says.</summary>
+    private sealed class LateBulb : IBulbDriver
+    {
+        public TaskCompletionSource<BulbState> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string DriverName => "late";
+        public BulbCapabilities Capabilities { get; } = new(2700, 6500, Color: true);
+        public Task<BulbState> GetStateAsync(CancellationToken ct) => Answer.Task;
+        public Task<BulbState> SetAsync(BulbCommand command, CancellationToken ct) => Answer.Task;
+    }
+
+    [Fact]
     public async Task A_short_silence_sends_no_update_to_the_dashboard()
     {
         await PollAfter(0);

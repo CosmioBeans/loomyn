@@ -120,6 +120,63 @@ public class FirmwareDriverTests
         Assert.False((await driver.SetAsync(new BulbCommand(Power: true), TestContext.Current.CancellationToken)).Online);
     }
 
+    [Fact]
+    public async Task The_lamp_says_who_it_is()
+    {
+        using var lamp = new FakeLamp();
+        using var driver = Driver(lamp);
+
+        var info = await driver.ReadInfoAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(new LampInfo("loomyn", "0.4.0", "a1:b2:c3:d4:e5:f6", null, "Bench lamp", true), info);
+        Assert.Null(await Driver(new FakeLamp { Silent = true }).ReadInfoAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void Info_from_anything_but_a_Loomyn_lamp_is_refused()
+    {
+        Assert.Throws<FormatException>(() => FirmwareProtocol.ParseInfo("""{"firmware":"tasmota","mac":"a1:b2:c3:d4:e5:f6"}"""));
+        Assert.Throws<FormatException>(() => FirmwareProtocol.ParseInfo("""{"firmware":"loomyn"}"""));
+        // Lamps before 0.4.0 call the firmware by its earlier name.
+        Assert.Equal("home-lighting", FirmwareProtocol.ParseInfo("""{"firmware":"home-lighting","mac":"a1:b2:c3:d4:e5:f6"}""").Firmware);
+    }
+
+    [Fact]
+    public async Task A_key_check_changes_nothing_and_tells_the_right_key_from_a_wrong_one()
+    {
+        using var lamp = new FakeLamp();
+        using var right = Driver(lamp);
+        using var wrong = new FirmwareDriver(new FirmwareBulbConfig("Bench lamp", "fw-bench", "lamp.test", new string('7', 64)),
+            NullLogger<FirmwareDriver>.Instance, lamp, new FrozenTime());
+
+        Assert.Equal(KeyCheck.Accepted, await right.CheckKeyAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(KeyCheck.Refused, await wrong.CheckKeyAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(KeyCheck.NoAnswer, await Driver(new FakeLamp { Silent = true }).CheckKeyAsync(TestContext.Current.CancellationToken));
+        Assert.Null(lamp.LastBody);   // the light was never changed
+    }
+
+    [Fact]
+    public async Task A_driver_being_retired_lets_its_request_finish_then_answers_offline()
+    {
+        using var lamp = new FakeLamp { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var driver = Driver(lamp);
+        var inFlight = driver.GetStateAsync(TestContext.Current.CancellationToken);
+
+        var retiring = driver.DisposeAsync().AsTask();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.False(retiring.IsCompleted);   // waits for the request in flight
+
+        lamp.Hold.SetResult();
+        Assert.True((await inFlight).Online);
+        await retiring;
+
+        var requests = lamp.Requests;
+        Assert.False((await driver.GetStateAsync(TestContext.Current.CancellationToken)).Online);
+        Assert.False((await driver.SetAsync(new BulbCommand(Power: false), TestContext.Current.CancellationToken)).Online);
+        Assert.Null(await driver.ReadInfoAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(requests, lamp.Requests);   // nothing more went to the lamp
+    }
+
     static FirmwareDriver Driver(FakeLamp lamp) =>
         new(new FirmwareBulbConfig("Bench lamp", "fw-bench", "lamp.test", TestKeyHex),
             NullLogger<FirmwareDriver>.Instance, lamp, new FrozenTime());
@@ -139,6 +196,10 @@ public class FirmwareDriverTests
         int _brightness = 100, _kelvin = 2700;
 
         public bool Silent { get; init; }
+        public bool Claimed { get; init; } = true;
+        /// <summary>While set, every request waits for it: a request in flight.</summary>
+        public TaskCompletionSource? Hold { get; set; }
+        public int Requests { get; private set; }
         public int Accepted { get; private set; }
         public int Refused { get; private set; }
         public string? LastBody { get; private set; }
@@ -152,9 +213,21 @@ public class FirmwareDriverTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (Silent) throw new HttpRequestException("No route to host");
+            Requests++;
+            if (Hold is { } hold) await hold.Task.WaitAsync(ct);
             var path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Get && path == "/api/info")
-                return Json(HttpStatusCode.OK, new { firmware = "home-lighting", session = _session });
+            {
+                return Json(HttpStatusCode.OK, new
+                {
+                    firmware = "loomyn",
+                    version = "0.4.0",
+                    name = "Bench lamp",
+                    mac = "A1:B2:C3:D4:E5:F6",
+                    claimed = Claimed,
+                    session = _session,
+                });
+            }
             if (request.Method == HttpMethod.Get && path == "/api/state") return State();
             if (request.Method != HttpMethod.Post || path != "/api/state")
                 return Json(HttpStatusCode.NotFound, new { error = "no such endpoint" });
@@ -172,6 +245,7 @@ public class FirmwareDriverTests
 
             _lastCounter = counter;
             Accepted++;
+            if (body.Length == 0) return Json(HttpStatusCode.BadRequest, new { error = "nothing to change" });
             LastBody = body;
             foreach (var pair in body.Split('&'))
             {

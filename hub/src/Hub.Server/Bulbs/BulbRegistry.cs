@@ -73,8 +73,24 @@ public sealed class BulbRegistry(
     internal Task PollAsync(CancellationToken ct) =>
         Task.WhenAll(devices.All.Select(async d => Publish(d, await d.Driver.GetStateAsync(ct))));
 
+    /// <summary>Asks one bulb for its state now (a bulb just added or moved), instead of at the next poll.</summary>
+    public async Task RefreshAsync(string deviceId, CancellationToken ct)
+    {
+        if (devices.Find(deviceId) is { } device) Publish(device, await device.Driver.GetStateAsync(ct));
+    }
+
+    /// <summary>Drops what's known about a bulb that's been removed.</summary>
+    public void Forget(string deviceId)
+    {
+        _states.TryRemove(deviceId, out _);
+        _lastAnswer.TryRemove(deviceId, out _);
+    }
+
     private void Publish(BulbDevice device, BulbState state)
     {
+        // An answer from a driver that's been replaced or removed since it was asked.
+        if (!ReferenceEquals(devices.Find(device.DeviceId), device)) return;
+
         var now = time.GetUtcNow();
         var previous = _states.TryGetValue(device.DeviceId, out var p) ? p : null;
 
@@ -86,7 +102,7 @@ public sealed class BulbRegistry(
                  && now - seen < _offlineAfter)
         {
             // A short silence (the cloud retry): keep showing the last known state.
-            log.BulbQuiet(device.Name, (int)(now - seen).TotalSeconds);
+            log.BulbQuiet(device.Label, (int)(now - seen).TotalSeconds);
             return;
         }
 
@@ -94,8 +110,8 @@ public sealed class BulbRegistry(
 
         if (previous is null || previous.Online != state.Online)
         {
-            if (state.Online) log.BulbOnline(device.Name);
-            else log.BulbOffline(device.Name);
+            if (state.Online) log.BulbOnline(device.Label);
+            else log.BulbOffline(device.Label);
         }
 
         if (previous is not null && previous with { UpdatedAt = state.UpdatedAt } == state) return;  // unchanged

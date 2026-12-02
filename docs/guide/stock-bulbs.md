@@ -56,10 +56,15 @@ The keys come from the vendor's cloud. For Sylvania bulbs, `tools/tuya/fetch-key
 2. Download FlagX at a fixed commit into its own folder under `local/`, read it, and make a throwaway
    virtual environment there with `pip install requests`.
 3. Run `tools/tuya/fetch-keys.py` with that environment's Python (`-I`), the FlagX folder, the config
-   file and `<deviceId>=<ip>` for each bulb, and type your Sylvania account's email and password. It
-   adds the bulbs to `config/bulbs.local.json` and never prints a key.
-4. Restart the hub: it adds each new bulb as a lamp. Delete the download and the environment.
+   file, `<deviceId>=<ip>` for each bulb and `--hub http://<the hub's address>`, and type your
+   Sylvania account's email and password. It keeps the keys in `config/bulbs.local.json`, adds each
+   bulb to the hub (which checks the bulb answers with its key, then shows it as a lamp, no restart
+   needed), and never prints a key.
+4. Delete the download and the environment.
 5. Reserve each bulb's address in your router, then block its internet access.
+
+When you flash a stock bulb later and add it with `lamp.py adopt` at the same address, it keeps its
+name, room and scenes.
 
 Keys change only if a bulb is reset or paired again in the vendor's app. Once the bulbs are blocked
 from the internet, fetching keys again means lifting the block for a moment.
