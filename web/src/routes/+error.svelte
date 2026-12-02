@@ -8,7 +8,7 @@
 
   const missing = $derived(page.status === 404);
   const title = $derived(missing ? 'Nothing here' : 'Something went wrong');
-  // SvelteKit's messages ("Internal Error") have no full stop; add one so the next sentence reads.
+  // SvelteKit's messages ("Internal Error") have no period; add one so the next sentence reads.
   const reason = $derived.by(() => {
     const message = page.error?.message?.trim() || 'The dashboard hit a problem loading this page';
     return /[.!?]$/.test(message) ? message : `${message}.`;

@@ -40,15 +40,18 @@ export const mired = (kelvin: number): number => 1e6 / kelvin;
 
 /**
  * Position 0-1 of a temperature on a mired-spaced slider (0 = warmest). The range is the lamp's
- * own (its capabilities), defaulting to the widest the light model draws.
+ * own (its capabilities), defaulting to the widest the light model draws. A range with no width
+ * (min >= max) puts every temperature in the middle.
  */
 export function kelvinToPosition(kelvin: number, min = KELVIN_MIN, max = KELVIN_MAX): number {
+  if (min >= max) return 0.5;
   const k = clamp(kelvin, min, max);
   return (mired(min) - mired(k)) / (mired(min) - mired(max));
 }
 
-/** Inverse of kelvinToPosition. */
+/** Inverse of kelvinToPosition. A range with no width gives `min` everywhere. */
 export function positionToKelvin(position: number, min = KELVIN_MIN, max = KELVIN_MAX): number {
+  if (min >= max) return min;
   const p = clamp(position, 0, 1);
   return 1e6 / (mired(min) - p * (mired(min) - mired(max)));
 }

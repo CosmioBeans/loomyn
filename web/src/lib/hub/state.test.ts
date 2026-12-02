@@ -66,7 +66,22 @@ describe('HubState', () => {
     expect(state.layout?.rooms).toHaveLength(2);
   });
 
-  it('shows your change at once and holds it against stale reports', () => {
+  it('takes the first layout after the stream opens, even with a lower revision', () => {
+    // A restored layout file starts counting again.
+    const state = loaded();
+    state.streamOpened();
+    state.applyHome({ ...layout, revision: 1, rooms: [] });
+    expect(state.layout?.revision).toBe(1);
+    expect(state.layout?.rooms).toEqual([]);
+
+    // After that, the guard is back.
+    state.applyHome({ ...layout, revision: 0 });
+    expect(state.layout?.revision).toBe(1);
+    state.applyHome({ ...layout, revision: 2 });
+    expect(state.layout?.revision).toBe(2);
+  });
+
+  it('shows a local change at once and holds it against stale reports', () => {
     const state = loaded();
     state.applyLocal(['a'], { brightness: 90 }, 1000);
     expect(state.lamps.a?.state.brightness).toBe(90);

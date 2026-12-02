@@ -1,5 +1,5 @@
 <!--
-  One lamp in edit mode: its light as a small square, its name, Blink (so you can tell which bulb
+  One lamp in edit mode: its light as a small square, its name, Blink (to tell which bulb
   this is), the room it's in, and a menu to rename it or move it up and down. Compact rows rather
   than tiles: editing is about naming and sorting, not light.
 -->

@@ -354,7 +354,8 @@
     </div>
 
     {#if house.ready}
-      <div class="house" aria-live="polite">
+      <!-- Live only once the entrance is over, so lamps lighting up one by one aren't announced. -->
+      <div class="house" aria-live={entranceDone ? 'polite' : undefined}>
         <span class="count num" class:none={onLamps.length === 0} style:--dot-wght={heroWeight}>
           {onLamps.length}
         </span>
@@ -367,14 +368,14 @@
         {#each house.groups as group (group.room?.id ?? 'no-room')}
           {@const states = group.lamps.map((l) => tileState(l, revealed(l.id)))}
           {@const heard = states.filter((s) => s.online)}
-          {@const lit = heard.filter((s) => s.on).length}
+          {@const litCount = heard.filter((s) => s.on).length}
           <a href="#room-{group.room?.id ?? 'no-room'}" class="room-link">
             <span class="room-name">{group.room?.name ?? 'Not in a room'}</span>
             <!-- Out of the lamps that answer, like the room's own line; the words for screen readers. -->
             <span class="room-count num" aria-hidden="true">
-              {heard.length === 0 ? '––' : `${lit}/${heard.length}`}
+              {heard.length === 0 ? '––' : `${litCount}/${heard.length}`}
             </span>
-            <span class="sr-only">{onSummary(states.length, heard.length, lit)}</span>
+            <span class="sr-only">{onSummary(states.length, heard.length, litCount)}</span>
             <LightStrip lamps={states} />
           </a>
         {/each}

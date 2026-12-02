@@ -2,7 +2,7 @@ import type { BulbCommand, BulbState } from './types';
 
 /**
  * Combine two commands, the later one winning. White and color exclude each other: a later
- * temperature drops an earlier hue and saturation, and the other way round.
+ * temperature drops an earlier hue and saturation, and the other way around.
  */
 export function mergeCommands(earlier: BulbCommand, later: BulbCommand): BulbCommand {
   const merged: BulbCommand = { ...earlier, ...later };
@@ -19,7 +19,7 @@ export function mergeCommands(earlier: BulbCommand, later: BulbCommand): BulbCom
   return merged;
 }
 
-/** What a bulb's state will be once it has carried out a command (for showing it straight away). */
+/** What a bulb's state will be once it has carried out a command (for showing it right away). */
 export function applyCommand(state: BulbState, command: BulbCommand): BulbState {
   const next = { ...state };
   if (command.power !== undefined) next.power = command.power;

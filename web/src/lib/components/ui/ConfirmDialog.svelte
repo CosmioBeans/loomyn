@@ -1,7 +1,7 @@
 <!--
   Confirm dialog: Bits UI alert dialog for anything destructive or hard to undo ("Delete the
   Evening scene?"). A tap outside does not close it; Escape and Cancel do. Cancel comes first, so
-  focus lands on the safe choice. Centerd on wide screens, a sheet on phones.
+  focus lands on the safe choice. Centered on wide screens, a sheet on phones.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';

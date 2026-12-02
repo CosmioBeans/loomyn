@@ -1,6 +1,6 @@
 <!--
   Dialog: Bits UI dialog (focus moves in and back, Tab stays inside,
-  Escape and a tap outside close it, the page behind is inert). Centerd on wide screens, a bottom
+  Escape and a tap outside close it, the page behind is inert). Centered on wide screens, a bottom
   sheet on phones. Always has a visible Close button, so dragging is never the only way out.
 -->
 <script lang="ts">
@@ -18,7 +18,7 @@
     description?: string;
     /** Preferred width on wide screens (CSS length). */
     width?: string;
-    /** A trigger; it must spread `props` on a button. Or control `open` yourself. */
+    /** A trigger; it must spread `props` on a button. Without one, bind `open`. */
     trigger?: Snippet<[Record<string, unknown>]>;
     children: Snippet;
     /** Buttons along the bottom, e.g. Cancel and Save. */
@@ -75,7 +75,11 @@
           {width}
           {lamp}
           {level}
-          onDismiss={() => (open = false)}
+          onDismiss={() => {
+            // Bits UI calls onOpenChange only for closes it makes itself; a drag isn't one.
+            open = false;
+            onOpenChange?.(false);
+          }}
         >
           {#snippet header()}
             <div class="head">

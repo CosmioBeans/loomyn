@@ -93,8 +93,17 @@
   function pointerEnd(): void {
     if (!dragging) return;
     dragging = false;
+    // A move still waiting for its frame is applied first, so the commit has the final position.
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      if (pending) set(...fromPoint(pending));
+    }
+    pending = null;
     onCommit?.(hue, saturation);
   }
+
+  $effect(() => () => cancelAnimationFrame(frame)); // on destroy
 
   function keyDown(event: KeyboardEvent): void {
     if (disabled) return;

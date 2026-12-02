@@ -66,11 +66,18 @@ function sameLight(a: BulbState, b: BulbState): boolean {
   return Math.abs(mired(a.colorTempK) - mired(b.colorTempK)) <= SAME.mireds;
 }
 
-function shared(all: readonly BulbCapabilities[]): BulbCapabilities {
+/**
+ * What every lamp can do. When their white ranges don't overlap there is no temperature they all
+ * make: the range closes to one point, halfway (in mireds) across the gap.
+ */
+export function shared(all: readonly BulbCapabilities[]): BulbCapabilities {
   if (all.length === 0) return { minColorTempK: 2700, maxColorTempK: 6500, color: false };
+  const min = Math.max(...all.map((c) => c.minColorTempK));
+  const max = Math.min(...all.map((c) => c.maxColorTempK));
+  const point = min > max ? Math.round(2e6 / (mired(min) + mired(max))) : null;
   return {
-    minColorTempK: Math.max(...all.map((c) => c.minColorTempK)),
-    maxColorTempK: Math.min(...all.map((c) => c.maxColorTempK)),
+    minColorTempK: point ?? min,
+    maxColorTempK: point ?? max,
     color: all.every((c) => c.color)
   };
 }

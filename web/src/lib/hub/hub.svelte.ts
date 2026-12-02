@@ -1,3 +1,4 @@
+import { dev } from '$app/env';
 import { toasts } from '../components/ui/toasts.svelte';
 import { api, HubError } from './api';
 import { latestOnly, mergeCommands } from './commands';
@@ -122,7 +123,7 @@ class Hub {
     return undefined;
   }
 
-  /** Blink a lamp three times so you can see which bulb it is; its light comes back as it was. */
+  /** Blink a lamp three times to show which bulb it is; its light comes back as it was. */
   async identify(lampId: string): Promise<void> {
     try {
       await api.identify(lampId);
@@ -203,15 +204,18 @@ class Hub {
     source.addEventListener('open', () => {
       heard();
       this.#retries = 0;
+      this.state.streamOpened();
       this.state.connection = 'live';
     });
     source.addEventListener('home', (event) => {
       heard();
-      this.state.applyHome(JSON.parse((event as MessageEvent<string>).data) as HomeLayout);
+      const layout = parseEvent<HomeLayout>(event);
+      if (layout) this.state.applyHome(layout);
     });
     source.addEventListener('lamp', (event) => {
       heard();
-      this.state.applyLamp(JSON.parse((event as MessageEvent<string>).data) as LampView);
+      const lamp = parseEvent<LampView>(event);
+      if (lamp) this.state.applyLamp(lamp);
     });
     source.addEventListener('ping', heard);
     source.addEventListener('error', () => {
@@ -246,6 +250,16 @@ class Hub {
     this.#source?.close();
     this.#source = null;
     this.state.connection = 'connecting';
+  }
+}
+
+/** An event's JSON data, or undefined (logged in development) when it can't be parsed. */
+function parseEvent<T>(event: Event): T | undefined {
+  try {
+    return JSON.parse((event as MessageEvent<string>).data) as T;
+  } catch (error) {
+    if (dev) console.warn(`Ignored a malformed "${event.type}" event`, error);
+    return undefined;
   }
 }
 

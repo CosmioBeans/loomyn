@@ -173,7 +173,7 @@
 
 <style>
   /* The lamp's light falls on the panel around this (Layer's `lamp`, or the desktop pane), not on
-     an extra layer here: one that reached past these edges overlapped the title and scrolled. */
+     an extra layer here: a layer reaching past these edges would overlap the title and scroll. */
   .detail {
     display: grid;
     gap: var(--s-5);

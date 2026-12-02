@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { HubError, moved, swapped } from './api';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { api, HubError, moved, REQUEST_TIMEOUT_MS, swapped } from './api';
 
 describe('moved', () => {
   it('swaps an item with its neighbor', () => {
@@ -30,5 +30,97 @@ describe('HubError', () => {
     expect(new HubError('Not found', 404, { detail: 'There is no room "x".' }).explanation).toBe(
       'There is no room "x".'
     );
+  });
+});
+
+describe('requests', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Answers every request with this response (or failure). */
+  function hubAnswers(answer: () => Promise<Response>): Mock<typeof globalThis.fetch> {
+    const fetch = vi.fn<typeof globalThis.fetch>(answer);
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' }
+    });
+
+  it('gives every request a time limit', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetch = hubAnswers(() => Promise.resolve(json([])));
+    await api.lamps();
+    expect(timeout).toHaveBeenCalledWith(REQUEST_TIMEOUT_MS);
+    expect(REQUEST_TIMEOUT_MS).toBe(20_000);
+    expect(fetch.mock.calls[0]?.[1]?.signal).toBe(timeout.mock.results[0]?.value);
+  });
+
+  it('turns a request that ran out of time into status 0', async () => {
+    hubAnswers(() =>
+      Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+    );
+    await expect(api.home()).rejects.toMatchObject({
+      name: 'HubError',
+      status: 0,
+      message: "The hub didn't answer in time"
+    });
+  });
+
+  it('turns a network failure into status 0', async () => {
+    hubAnswers(() => Promise.reject(new TypeError('Failed to fetch')));
+    const error = await api.home().catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 0, message: "Couldn't reach the hub" });
+    expect((error as HubError).problem?.detail).toBeUndefined();
+  });
+
+  it('keeps the status when a body is empty or not JSON', async () => {
+    hubAnswers(() => Promise.resolve(new Response('<html>Bad gateway</html>', { status: 200 })));
+    await expect(api.home()).rejects.toMatchObject({ name: 'HubError', status: 200 });
+
+    hubAnswers(() => Promise.resolve(new Response('', { status: 200 })));
+    await expect(api.lamps()).rejects.toMatchObject({ name: 'HubError', status: 200 });
+
+    hubAnswers(() =>
+      Promise.resolve(
+        new Response('{"title":', {
+          status: 502,
+          headers: { 'Content-Type': 'application/problem+json' }
+        })
+      )
+    );
+    const error = await api.command('a', { power: true }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HubError);
+    expect(error).toMatchObject({
+      status: 502,
+      message: 'The hub answered 502',
+      problem: undefined
+    });
+    expect((error as HubError).lampDidNotAnswer).toBe(true);
+  });
+
+  it('reads a problem answer, and nothing from a 204', async () => {
+    hubAnswers(() =>
+      Promise.resolve(json({ title: 'Not found', detail: 'There is no room "x".' }, 404))
+    );
+    await expect(api.renameRoom('x', 'Hall')).rejects.toMatchObject({
+      status: 404,
+      message: 'Not found',
+      explanation: 'There is no room "x".'
+    });
+
+    hubAnswers(() => Promise.resolve(new Response(null, { status: 204 })));
+    await expect(api.deleteRoom('office')).resolves.toBeUndefined();
+  });
+
+  it('sends the lamp id escaped in the command path', async () => {
+    const fetch = hubAnswers(() => Promise.resolve(json({})));
+    await api.command('desk lamp/1', { power: true });
+    expect(fetch.mock.calls[0]?.[0]).toBe('/api/lamps/desk%20lamp%2F1/command');
   });
 });

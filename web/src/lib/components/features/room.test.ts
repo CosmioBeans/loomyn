@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BulbState, LampView } from '../../hub/types';
-import { lampsApart, roomLight } from './room';
+import { lampsApart, roomLight, shared } from './room';
 
 const bedroom = { id: 'bedroom', name: 'Bedroom' };
 
@@ -72,6 +72,29 @@ describe('roomLight', () => {
   it('offers only what every lamp in the room can do', () => {
     const light = roomLight(bedroom, [lamp('a', {}), lamp('b', {}, 2700)]);
     expect(light.capabilities).toEqual({ minColorTempK: 2700, maxColorTempK: 6500, color: true });
+  });
+});
+
+describe('shared', () => {
+  const caps = (min: number, max: number, color = true) => ({
+    minColorTempK: min,
+    maxColorTempK: max,
+    color
+  });
+
+  it('is the overlap of the white ranges, and color only if every lamp has it', () => {
+    expect(shared([caps(1800, 6500), caps(2700, 5000, false)])).toEqual(caps(2700, 5000, false));
+    expect(shared([caps(2000, 3000), caps(3000, 6500)])).toEqual(caps(3000, 3000));
+  });
+
+  it('closes to one point, halfway in mireds, when the ranges do not overlap', () => {
+    // 3000 K and 4000 K are 333.3 and 250 mireds; halfway is 291.7 mireds, 3429 K.
+    const both = shared([caps(1800, 3000), caps(4000, 6500)]);
+    expect(both).toEqual(caps(3429, 3429));
+  });
+
+  it('offers a default range when there are no lamps', () => {
+    expect(shared([])).toEqual(caps(2700, 6500, false));
   });
 });
 

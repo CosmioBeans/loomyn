@@ -1,6 +1,6 @@
 <!--
   On/off switch. Bits UI provides role="switch", aria-checked and
-  keyboard support; the look is ours. Inside a `.lit` element the "on" track takes the lamp's light.
+  keyboard support; the styling is local. Inside a `.lit` element the "on" track takes the lamp's light.
 -->
 <script lang="ts">
   import { Switch } from 'bits-ui';

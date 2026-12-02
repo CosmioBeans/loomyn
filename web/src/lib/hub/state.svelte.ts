@@ -2,7 +2,7 @@ import { applyCommand } from './commands';
 import type { BulbCommand, HomeLayout, LampView, Room } from './types';
 
 /**
- * How long what you just set wins over what the hub reports. The bulbs are polled every few
+ * How long a local change wins over what the hub reports. The bulbs are polled every few
  * seconds and commands echo back; without this a late answer would pull a slider back mid-drag.
  */
 export const HOLD_MS = 1500;
@@ -17,7 +17,7 @@ export interface RoomGroup {
 
 /**
  * The dashboard's picture of the home: the layout and every lamp's live state, kept current by the
- * hub's events. Your own changes show at once and are held briefly (HOLD_MS) against stale reports.
+ * hub's events. Local changes show at once and are held briefly (HOLD_MS) against stale reports.
  */
 export class HubState {
   layout = $state<HomeLayout | null>(null);
@@ -27,6 +27,9 @@ export class HubState {
   // Bookkeeping only (not rendered): when each lamp's local change stops winning.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   #heldUntil = new Map<string, number>();
+  // Set when the event stream opens: the next layout is taken whatever its revision, since the
+  // hub's layout file may have been restored or recreated, which restarts the count.
+  #takeAnyRevision = false;
 
   /** True once the layout has arrived. */
   readonly ready = $derived(this.layout !== null);
@@ -61,11 +64,20 @@ export class HubState {
     this.allLamps.filter((l) => l.state.online && l.state.power).length
   );
 
+  /** A layout from the hub; an older one is ignored, except right after `streamOpened`. */
   applyHome(layout: HomeLayout): void {
-    if (this.layout === null || layout.revision >= this.layout.revision) this.layout = layout;
+    if (this.layout === null || this.#takeAnyRevision || layout.revision >= this.layout.revision) {
+      this.layout = layout;
+      this.#takeAnyRevision = false;
+    }
   }
 
-  /** A lamp's state from the hub. While your own change is held, only "online" is taken from it. */
+  /** The event stream has (re)opened: take the next layout even if its revision is lower. */
+  streamOpened(): void {
+    this.#takeAnyRevision = true;
+  }
+
+  /** A lamp's state from the hub. While a local change is held, only "online" is taken from it. */
   applyLamp(view: LampView, now = Date.now()): void {
     const current = this.lamps[view.id];
     const held = (this.#heldUntil.get(view.id) ?? 0) > now;

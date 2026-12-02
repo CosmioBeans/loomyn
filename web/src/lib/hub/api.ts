@@ -37,29 +37,58 @@ export class HubError extends Error {
   }
 }
 
+/**
+ * How long a request may take, answer included, before it counts as lost (HubError status 0).
+ * Without a limit, a connection that hangs (a phone changing networks) keeps that lamp's later
+ * changes waiting behind it. A stock Tuya bulb's retries can hold one command for about 14 s.
+ */
+export const REQUEST_TIMEOUT_MS = 20_000;
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
+  let text: string;
   try {
     response = await fetch(path, {
       method,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
+    text = await response.text();
   } catch (cause) {
-    throw new HubError("Couldn't reach the hub", 0, { detail: String(cause) });
+    if (isTimeout(cause)) throw new HubError("The hub didn't answer in time", 0);
+    throw new HubError("Couldn't reach the hub", 0);
   }
   if (response.ok) {
-    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+    if (response.status === 204) return undefined as T;
+    const value = parseJson(text);
+    if (value === undefined)
+      throw new HubError("The hub's answer couldn't be read", response.status);
+    return value as T;
   }
-  const problem = response.headers.get('content-type')?.includes('json')
-    ? ((await response.json()) as Problem)
+  const parsed = response.headers.get('content-type')?.includes('json')
+    ? parseJson(text)
     : undefined;
+  const problem = typeof parsed === 'object' && parsed !== null ? (parsed as Problem) : undefined;
   throw new HubError(
     problem?.title ?? `The hub answered ${response.status}`,
     response.status,
     problem
   );
 }
+
+/** The JSON in a body, or undefined when the body is empty or isn't JSON. */
+function parseJson(text: string): unknown {
+  if (text.trim() === '') return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+const isTimeout = (cause: unknown): boolean =>
+  typeof cause === 'object' && cause !== null && 'name' in cause && cause.name === 'TimeoutError';
 
 const at = (path: string, id: string): string => `${path}/${encodeURIComponent(id)}`;
 
@@ -70,7 +99,7 @@ export const api = {
 
   /** Change one lamp. A 502 means the bulb didn't answer. */
   command: (lampId: string, command: BulbCommand) =>
-    request<LampView>('POST', `/api/lamps/${encodeURIComponent(lampId)}/command`, command),
+    request<LampView>('POST', `${at('/api/lamps', lampId)}/command`, command),
 
   /** Change a group: a room, a zone, a list of lamps, or every lamp. */
   group: (target: LampTarget, command: BulbCommand) =>

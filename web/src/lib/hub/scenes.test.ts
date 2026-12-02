@@ -64,7 +64,7 @@ describe('sceneShowing', () => {
     c: lamp('c', { power: false, brightness: 12 })
   };
 
-  it('is showing when every lamp is close to its light (hue wraps round)', () => {
+  it('is showing when every lamp is close to its light (hue wraps around)', () => {
     expect(sceneShowing(scene, lamps)).toBe(true);
   });
 

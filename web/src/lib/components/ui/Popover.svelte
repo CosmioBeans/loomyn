@@ -1,7 +1,7 @@
 <!--
   Popover: a small panel of controls opened from a button, e.g. a
   sleep timer. Wide screens: Bits UI popover floating next to the trigger (light dismiss, Escape,
-  focus returns). Phones: the same content in a bottom sheet (our Dialog).
+  focus returns). Phones: the same content in a bottom sheet (the Dialog component).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';

@@ -44,6 +44,8 @@
   const toPosition = (k: number): number => kelvinToPosition(k, min, max);
   const toKelvin = (p: number): number => positionToKelvin(p, min, max);
   const presets = $derived(allPresets.filter((k) => k >= min && k <= max));
+  // A range with no width has nothing to slide: the cap stays in the middle.
+  const fixed = $derived(min >= max);
 
   /**
    * On a narrow track, a preset label closer than this (as a fraction of the track) to a shown
@@ -95,7 +97,7 @@
     min={0}
     max={STEPS}
     step={5}
-    {disabled}
+    disabled={disabled || fixed}
     thumbPositioning="exact"
   >
     {#snippet child({ props })}

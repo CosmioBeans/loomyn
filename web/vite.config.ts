@@ -4,8 +4,8 @@ import { sveltekit } from '@sveltejs/kit/vite';
 
 // The hub serves the built dashboard from its wwwroot.
 const hubWwwroot = '../hub/src/Hub.Server/wwwroot';
-// The hub's address while developing; the dev server forwards API calls to it. A hub on this PC by
-// default; HUB_URL points it at another one (your running hub), so the bulbs aren't polled by two.
+// The hub the dev server forwards API calls to: a local one by default. Set HUB_URL to use a hub
+// that is already running instead, so the bulbs aren't polled by two hubs.
 const hub = process.env.HUB_URL ?? 'http://localhost:8090';
 
 export default defineConfig({

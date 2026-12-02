@@ -14,8 +14,60 @@
   import { tokenMs } from './motion';
   import { toasts } from './toasts.svelte';
 
-  function leave(event: FocusEvent & { currentTarget: HTMLElement }): void {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) toasts.resume();
+  // The timers run only while neither the pointer nor focus is on the toasts.
+  let pointerInside = false;
+  let focusInside = false;
+  // Where focus was before it came to the toasts, to give it back when the last one closes.
+  let returnFocus: HTMLElement | null = null;
+
+  function sync(): void {
+    if (pointerInside || focusInside) toasts.pause();
+    else toasts.resume();
+  }
+
+  function pointer(inside: boolean): void {
+    pointerInside = inside;
+    sync();
+  }
+
+  function focusIn(event: FocusEvent): void {
+    if (!focusInside) {
+      returnFocus = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
+    }
+    focusInside = true;
+    sync();
+  }
+
+  function focusOut(event: FocusEvent & { currentTarget: HTMLElement }): void {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    focusInside = false;
+    returnFocus = null;
+    sync();
+  }
+
+  /** Close a toast from its Close button; focus goes to a neighbor's Close, or back where it was. */
+  function close(id: number, event: MouseEvent & { currentTarget: HTMLElement }): void {
+    const item = event.currentTarget.closest('li');
+    const hadFocus = item?.contains(document.activeElement) ?? false;
+    let next: HTMLElement | undefined;
+    if (item && hadFocus) {
+      // A toast that is leaving (inert while it fades) is skipped.
+      next =
+        [item.nextElementSibling, item.previousElementSibling]
+          .map((li) =>
+            li && !li.hasAttribute('inert') ? li.querySelector('[data-toast-close]') : null
+          )
+          .find((button): button is HTMLElement => button instanceof HTMLElement) ??
+        (returnFocus?.isConnected ? returnFocus : undefined);
+      next?.focus();
+    }
+    toasts.dismiss(id);
+    // Focus left on the closing toast is lost with it, so it no longer counts as inside.
+    if (hadFocus && !next) {
+      focusInside = false;
+      returnFocus = null;
+      sync();
+    }
   }
 </script>
 
@@ -25,10 +77,10 @@
 <section
   class="toasts"
   aria-label="Notifications"
-  onpointerenter={() => toasts.pause()}
-  onpointerleave={() => toasts.resume()}
-  onfocusin={() => toasts.pause()}
-  onfocusout={leave}
+  onpointerenter={() => pointer(true)}
+  onpointerleave={() => pointer(false)}
+  onfocusin={focusIn}
+  onfocusout={focusOut}
 >
   <ol>
     {#each toasts.items as toast (toast.id)}
@@ -60,7 +112,12 @@
             {action.label}
           </Button>
         {/if}
-        <IconButton glyph="close" label="Dismiss" onclick={() => toasts.dismiss(toast.id)} />
+        <IconButton
+          glyph="close"
+          label="Dismiss"
+          data-toast-close
+          onclick={(event: MouseEvent & { currentTarget: HTMLElement }) => close(toast.id, event)}
+        />
       </li>
     {/each}
   </ol>

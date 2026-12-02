@@ -25,6 +25,15 @@ describe('color temperature', () => {
     expect(positionToKelvin(1, 2700, 6500)).toBeCloseTo(6500, 6);
   });
 
+  it('puts every temperature in the middle of a range with no width', () => {
+    expect(kelvinToPosition(3000, 3000, 3000)).toBe(0.5);
+    expect(kelvinToPosition(2700, 3000, 3000)).toBe(0.5);
+    expect(kelvinToPosition(3500, 4000, 3000)).toBe(0.5); // min above max
+    expect(positionToKelvin(0, 3000, 3000)).toBe(3000);
+    expect(positionToKelvin(0.8, 3000, 3000)).toBe(3000);
+    expect(Number.isFinite(positionToKelvin(0.5, 4000, 3000))).toBe(true);
+  });
+
   it('round-trips between kelvin and slider position', () => {
     for (const k of [1800, 2200, 2700, 3000, 4000, 5000, 6500]) {
       expect(positionToKelvin(kelvinToPosition(k))).toBeCloseTo(k, 6);

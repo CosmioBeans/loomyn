@@ -98,7 +98,7 @@
    property that uses var() is resolved where it is declared, so declaring these on :root would
    freeze them to :root's --lamp. Text keeps a fixed lightness so contrast holds for any hue;
    fills keep the lamp's own color, its lightness held in a band so blue doesn't vanish and green
-   doesn't glare. (Chroma raised after comparing with real lamps: red reads as red.) */
+   doesn't glare. (The chroma caps are high enough that red reads as red next to a real lamp.) */
 :where(.lit) {
   --lamp-ink: oklch(from var(--lamp) 0.84 min(c, 0.14) h); /* text, numerals        */
   --lamp-fill: oklch(from var(--lamp) clamp(0.62, l, 0.78) min(c, 0.22) h); /* fills, on-switch */

@@ -64,12 +64,15 @@
 {/snippet}
 
 <div class="select">
-  <span class={['label', hideLabel && 'sr-only']} id="{id}-label">{label}</span>
+  <label class={['label', hideLabel && 'sr-only']} id="{id}-label" for="{id}-trigger">
+    {label}
+  </label>
   <Select.Root type="single" bind:value bind:open {items} {disabled} {onValueChange}>
-    <Select.Trigger aria-labelledby="{id}-label">
+    <!-- Named by the label and the chosen value, so the value is read out with the name. -->
+    <Select.Trigger id="{id}-trigger" aria-labelledby="{id}-label {id}-value">
       {#snippet child({ props })}
         <button {...props} class="trigger">
-          <span class={['value', !selected && 'placeholder']}>
+          <span class={['value', !selected && 'placeholder']} id="{id}-value">
             {selected?.label ?? placeholder}
           </span>
           <span class="chevron"><Glyph name="chevron-down" /></span>
@@ -119,7 +122,7 @@
     font-weight: 560;
   }
 
-  /* The trigger is a recessed well, like the fader's, so it reads as a value you can change. */
+  /* The trigger is a recessed well, like the fader's, so it reads as a changeable value. */
   .trigger {
     display: flex;
     align-items: center;

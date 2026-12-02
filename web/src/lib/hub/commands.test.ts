@@ -21,7 +21,7 @@ describe('mergeCommands', () => {
     });
   });
 
-  it('drops color when a temperature comes later, and the other way round', () => {
+  it('drops color when a temperature comes later, and the other way around', () => {
     expect(mergeCommands({ hue: 200, saturation: 80 }, { colorTempK: 3000 })).toEqual({
       colorTempK: 3000
     });

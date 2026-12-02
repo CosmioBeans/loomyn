@@ -437,7 +437,6 @@
     </div>
     <div class="stack">
       <div class="row">
-        <Button>Replay the entrance</Button>
         <Button variant="plain">Cancel</Button>
         <Button variant="danger">Remove lamp</Button>
         <Button disabled>Disabled</Button>
@@ -532,7 +531,7 @@
     <div class="part-head">
       <h2 id="g-dialog">Dialog and confirm</h2>
       <p>
-        Centerd on wide screens, a sheet on phones (drag it down by the top). Focus moves in and
+        Centered on wide screens, a sheet on phones (drag it down by the top). Focus moves in and
         back. A confirm doesn't close on a tap outside, and Cancel comes first.
       </p>
     </div>
