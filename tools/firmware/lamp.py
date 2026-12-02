@@ -11,9 +11,9 @@
     python tools/firmware/lamp.py adopt   <name> <address> --hub http://<hub>   (add it to the hub)
 
 Keys live in the config folder: `config/lamps.local.json` in this repository, or wherever
-LOOMYN_CONFIG_DIR points. The file is ignored by git and holds secrets. This tool never prints a key. `setup` makes a new random key for the lamp,
-asks for the WiFi password without echoing it, and sends both to the lamp at 192.168.43.1 (the Beken
-chip's own access-point address).
+LOOMYN_CONFIG_DIR points. The file is ignored by git and holds secrets. This tool never prints a key.
+`setup` makes a new random key for the lamp, asks for the WiFi password without echoing it, and sends
+both to the lamp at 192.168.43.1 (the Beken chip's own access-point address).
 
 Standard library only; run with `python -I` like the other tools.
 """
@@ -24,6 +24,7 @@ import argparse
 import getpass
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import secrets
@@ -38,11 +39,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = Path(os.environ.get("LOOMYN_CONFIG_DIR") or REPO / "config")
 KEYS = CONFIG / "lamps.local.json"  # each lamp's key, by MAC
-SETUP_ADDRESS = "192.168.43.1"  # the BK7231T's access point; our firmware doesn't change it
+SETUP_ADDRESS = "192.168.43.1"  # the BK7231T's access point; Loomyn's firmware keeps it
 TIMEOUT = 10
 # The lamp answers once it has written and checked the whole image: about 11 s for 1.8 MB, just
 # over TIMEOUT. It installs and is back on the network about 15 s later.
 UPDATE_TIMEOUT = 120
+# The hub answers `adopt` only after it has asked the lamp who it is and checked the key.
+HUB_TIMEOUT = 30
+LOOMYN_FIRMWARE = ("loomyn", "home-lighting")  # "firmware" in /api/info; the second before 0.4.0
 
 
 # ---------------------------------------------------------------- keys
@@ -50,12 +54,40 @@ UPDATE_TIMEOUT = 120
 def load_keys() -> dict:
     if not KEYS.exists():
         return {"lamps": []}
-    return json.loads(KEYS.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(KEYS.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        sys.exit(f"Couldn't read {shown(KEYS)}: {error}")
+    if not isinstance(data, dict) or not isinstance(data.get("lamps"), list):
+        sys.exit(f"{shown(KEYS)} has no \"lamps\" list.")
+    return data
 
 
 def save_keys(data: dict) -> None:
-    KEYS.parent.mkdir(parents=True, exist_ok=True)
-    KEYS.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    write_private(KEYS, json.dumps(data, indent=2) + "\n")
+
+
+def write_private(path: Path, text: str) -> None:
+    """Replaces `path` with `text`, readable by its owner only (0600 on Linux and macOS).
+
+    The text goes to `<name>.tmp`, is flushed to disk, then renamed over the file, so a crash leaves
+    the old file or the new one, never half of one.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.unlink(missing_ok=True)  # one left by a crash could have any mode; a new file gets 0600
+    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(text.encode("utf-8"))
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    if os.name == "posix":
+        os.chmod(path, 0o600)  # the umask may have taken more than group and other bits
 
 
 def key_for(info: dict) -> bytes:
@@ -70,22 +102,62 @@ def key_for(info: dict) -> bytes:
 
 def call(method: str, url: str, body: bytes | None = None, headers: dict | None = None,
          timeout: float = TIMEOUT) -> dict:
-    request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    """One request to a lamp; its JSON answer. Any failure ends the program with a short message."""
     try:
+        request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read() or b"{}")
+            raw = response.read()
     except urllib.error.HTTPError as error:
         try:
             detail = json.loads(error.read()).get("error", "")
-        except (ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError):
             detail = ""
         sys.exit(f"{method} {url}: {error.code} {detail}".rstrip())
-    except urllib.error.URLError as error:
-        sys.exit(f"{method} {url}: {error.reason}")
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        sys.exit(f"{method} {url}: {network_problem(error)}")
+    try:
+        answer = json.loads(raw or b"{}")
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        sys.exit(f"{method} {url}: the answer isn't a Loomyn lamp's JSON.")
+    return answer
+
+
+def network_problem(error: BaseException) -> str:
+    """A request's failure in a few words."""
+    if isinstance(error, urllib.error.URLError) and not isinstance(error.reason, str):
+        error = error.reason
+    if isinstance(error, TimeoutError):
+        return "no answer in time"
+    if isinstance(error, http.client.RemoteDisconnected):
+        return "the connection closed without an answer"
+    if isinstance(error, urllib.error.URLError):
+        return str(error.reason)
+    return str(error) or type(error).__name__
 
 
 def base(address: str) -> str:
     return f"http://{address}"
+
+
+def lamp_info(address: str) -> dict:
+    """GET /api/info, from a lamp on Loomyn's firmware (anything else ends the program)."""
+    info = call("GET", base(address) + "/api/info")
+    if info.get("firmware") not in LOOMYN_FIRMWARE or not info.get("mac"):
+        sys.exit(f"{address} isn't a lamp on Loomyn's firmware (it says firmware {info.get('firmware')!r}).")
+    return info
+
+
+def hub_url(raw: str) -> str:
+    """The hub's base URL: http:// added when no scheme is given, no trailing slash."""
+    hub = raw.strip().rstrip("/")
+    if hub and "://" not in hub:
+        hub = "http://" + hub
+    parts = urllib.parse.urlsplit(hub)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        sys.exit(f"{raw!r} isn't a hub address. Give one such as http://192.168.1.10.")
+    return hub
 
 
 def signed_headers(key: bytes, path: str, session: str, counter: int, content_sha256: str) -> dict:
@@ -100,13 +172,13 @@ def signed_headers(key: bytes, path: str, session: str, counter: int, content_sh
 
 def signed_post(address: str, path: str, body: bytes, content_type: str, content_sha256: str | None = None,
                 timeout: float = TIMEOUT) -> dict:
-    info = call("GET", base(address) + "/api/info")
+    info = lamp_info(address)
     key = key_for(info)
     digest = content_sha256 or hashlib.sha256(body).hexdigest()
     # The lamp refuses any counter not above the last one it accepted this boot, from anyone. The
     # hub counts in milliseconds since 1970 (FirmwareDriver), so this tool does too.
     counter = time.time_ns() // 1_000_000
-    headers = signed_headers(key, path, info["session"], counter, digest)
+    headers = signed_headers(key, path, str(info.get("session", "")), counter, digest)
     headers["Content-Type"] = content_type
     return call("POST", base(address) + path, body, headers, timeout)
 
@@ -137,12 +209,19 @@ def cmd_restart(args) -> None:
 
 
 def cmd_update(args) -> None:
-    image = Path(args.image).read_bytes()
+    path = Path(args.image)
+    if not path.is_file():
+        sys.exit(f"There's no file {args.image}.")
+    try:
+        image = path.read_bytes()
+    except OSError as error:
+        sys.exit(f"Couldn't read {args.image}: {error.strerror or error}")
     digest = hashlib.sha256(image).hexdigest()
     boundary = uuid.uuid4().hex
+    # A fixed file name: the lamp ignores it, and the real one could break the header.
     body = (
         f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="image"; filename="{Path(args.image).name}"\r\n'
+        'Content-Disposition: form-data; name="image"; filename="firmware.uf2"\r\n'
         "Content-Type: application/octet-stream\r\n\r\n"
     ).encode() + image + f"\r\n--{boundary}--\r\n".encode()
     print(f"Sending {len(image)} bytes (sha256 {digest[:12]}...); back on the network in about half a minute")
@@ -153,8 +232,15 @@ def cmd_update(args) -> None:
 
 def cmd_setup(args) -> None:
     info = call("GET", base(SETUP_ADDRESS) + "/api/info")
+    # The WiFi password goes only to a Loomyn lamp in setup mode, never to whatever else answers at
+    # this address (a phone's hotspot can use it too).
+    if info.get("firmware") not in LOOMYN_FIRMWARE or not info.get("mac"):
+        sys.exit(f"What answers at {SETUP_ADDRESS} isn't a Loomyn lamp. Join the lamp's own network, "
+                 "loomyn-xxxx, first.")
     if info.get("claimed"):
         sys.exit("That lamp is already set up. Five quick power cycles return it to setup mode.")
+    if info.get("network") != "setup":
+        sys.exit(f"That lamp isn't in setup mode (its network is {info.get('network')!r}).")
     ssid = args.ssid or input("Home WiFi name: ").strip()
     password = getpass.getpass("Home WiFi password (not shown): ")
     key = secrets.token_bytes(32)
@@ -177,10 +263,11 @@ def cmd_adopt(args) -> None:
     lamp the hub already knows (the same MAC: say, one reset and set up again) gets its new key and
     keeps its id, name, room and scenes; so does a stock bulb the hub had at the same address.
     """
-    hub = (args.hub or os.environ.get("LOOMYN_HUB") or "").rstrip("/")
-    if not hub:
+    raw_hub = args.hub or os.environ.get("LOOMYN_HUB") or ""
+    if not raw_hub.strip():
         sys.exit("Which hub? Give --hub http://<the hub's address>, or set LOOMYN_HUB.")
-    info = call("GET", base(args.address) + "/api/info")
+    hub = hub_url(raw_hub)
+    info = lamp_info(args.address)
     if not info.get("claimed"):
         sys.exit(f"{args.address} isn't set up yet: run setup first.")
     if info.get("name") != args.name:
@@ -188,28 +275,38 @@ def cmd_adopt(args) -> None:
     body = {"address": args.address, "key": key_for(info).hex(), "name": args.name}
     status, device = hub_post(hub + "/api/devices", body)
     if status == 201:
-        print(f"{args.name} ({info['mac']}) at {args.address}: added to the hub as lamp {device['lampId']}.")
+        print(f"{args.name} ({info['mac']}) at {args.address}: added to the hub as lamp {device.get('lampId')}.")
     else:
-        print(f"{info['mac']} at {args.address}: the hub already knew it as {device['id']}; it now has this key "
-              f"and keeps its name and room (lamp {device['lampId']}).")
+        print(f"{info['mac']} at {args.address}: the hub already knew it as {device.get('id')}; it now has this "
+              f"key and keeps its name and room (lamp {device.get('lampId')}).")
 
 
 def hub_post(url: str, body: dict) -> tuple[int, dict]:
     """POST JSON to the hub; on a refusal, exit with the hub's reasons (never the body: it has a key)."""
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return response.status, json.loads(response.read() or b"{}")
+        request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=HUB_TIMEOUT) as response:
+            status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
         try:
             problem = json.loads(error.read() or b"{}")
-        except ValueError:
+        except (OSError, ValueError):
             problem = {}
-        reasons = [m for messages in (problem.get("errors") or {}).values() for m in messages]
+        if not isinstance(problem, dict):
+            problem = {}
+        errors = problem.get("errors")
+        reasons = [m for messages in errors.values() for m in messages] if isinstance(errors, dict) else []
         sys.exit(f"The hub refused: {' '.join(reasons) or problem.get('title') or error.code}")
-    except urllib.error.URLError as error:
-        sys.exit(f"{url}: {error.reason}")
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        sys.exit(f"POST {url}: {network_problem(error)}")
+    try:
+        answer = json.loads(raw or b"{}")
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        sys.exit(f"POST {url}: the answer isn't the hub's JSON. Is that the hub's address?")
+    return status, answer
 
 
 def shown(path: Path) -> str:

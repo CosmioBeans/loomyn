@@ -7,82 +7,167 @@ config/bulbs.local.json and add the bulbs to the hub, without ever printing a ke
 It uses FlagX/ha-ledvance-tuya-resync-localkey (MIT), downloaded at a pinned commit and reviewed:
 pass its folder. That code only signs in and lists devices here; nothing else is called.
 
-    <venv>\\Scripts\\python.exe -I tools\\tuya\\fetch-keys.py <flagx-folder> config\\bulbs.local.json \\
+    <venv-python> -I tools/tuya/fetch-keys.py <flagx-folder> config/bulbs.local.json \\
         <deviceId>=<ip> [<deviceId>=<ip> ...] [--hub http://<hub>]
 
-The account owner types the Sylvania email and password; they are not stored, logged or printed.
-Bulbs already in the config keep their entries. With --hub (or LOOMYN_HUB set), each bulb named is
-also added to the hub, which checks it answers with its key and adds it as a lamp.
+<venv-python> is the virtual environment's Python (Scripts\\python.exe on Windows, bin/python
+elsewhere). The Sylvania email and password are typed at the prompt and never stored, logged or
+printed.
+
+Bulbs already in the config keep their keys; one given a different address here gets that address.
+With --hub (or LOOMYN_HUB set), each bulb named is also added to the hub, which checks it answers
+with its key and adds it as a lamp.
 """
 
+import argparse
 import getpass
+import http.client
 import importlib
+import ipaddress
 import json
 import os
 import pathlib
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 SYLVANIA_ENDPOINT = "https://a1.tuyaus.com/api.json"  # the US Sylvania cloud
 SYLVANIA_COUNTRY_CODE = 1
+# The hub answers only after it has checked that the bulb answers with its key.
+HUB_TIMEOUT = 30
+# As the hub checks it: letters, digits, - and _, up to 64.
+DEVICE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def bulb_argument(text: str) -> tuple[str, str]:
+    """`<deviceId>=<ip>` from the command line, checked."""
+    device_id, equals, ip = text.partition("=")
+    if not equals or not DEVICE_ID.fullmatch(device_id):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} isn't <deviceId>=<ip> (the id is letters, digits, - and _, as tuya-listen.ps1 shows it)")
+    try:
+        ipaddress.IPv4Address(ip)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: {ip!r} isn't an IPv4 address, such as 192.168.1.41") from None
+    return device_id, ip
+
+
+def hub_url(raw: str) -> str:
+    """The hub's base URL: http:// added when no scheme is given, no trailing slash."""
+    hub = raw.strip().rstrip("/")
+    if hub and "://" not in hub:
+        hub = "http://" + hub
+    parts = urllib.parse.urlsplit(hub)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        sys.exit(f"{raw!r} isn't a hub address. Give one such as http://192.168.1.10.")
+    return hub
 
 
 def sylvania_app_credentials(const_file: pathlib.Path) -> tuple[str, str]:
     """The Sylvania app's (public) client id and secret, from the commented lines in FlagX's const.py."""
-    text = const_file.read_text(encoding="utf-8").split("SYLVANIA", 1)[1]
-    client_id = re.search(r'#\s*TUYA_CLIENT_ID\s*=\s*"([^"]+)"', text)
-    secret = re.search(r'#\s*TUYA_SECRET_KEY\s*=\s*"([^"]+)"', text)
+    try:
+        text = const_file.read_text(encoding="utf-8")
+    except (OSError, ValueError) as error:
+        sys.exit(f"Couldn't read {const_file}: {error}")
+    _, found, after = text.partition("SYLVANIA")
+    client_id = re.search(r'#\s*TUYA_CLIENT_ID\s*=\s*"([^"]+)"', after) if found else None
+    secret = re.search(r'#\s*TUYA_SECRET_KEY\s*=\s*"([^"]+)"', after) if found else None
     if not client_id or not secret:
-        sys.exit("Couldn't find the Sylvania client id and secret in const.py.")
+        sys.exit(f"Couldn't find the Sylvania client id and secret in {const_file}. "
+                 "Is that FlagX at the commit you reviewed?")
     return client_id.group(1), secret.group(1)
 
 
+def read_config(path: pathlib.Path) -> dict:
+    """The config file, or an empty one if it doesn't exist yet."""
+    if not path.exists():
+        return {"bulbs": []}
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        sys.exit(f"Couldn't read {path}: {error}")
+    if not isinstance(config, dict) or not isinstance(config.get("bulbs"), list):
+        sys.exit(f"{path} has no \"bulbs\" list.")
+    return config
+
+
 def write_config(path: pathlib.Path, bulbs: list[dict]) -> None:
-    """One bulb per line, so the file stays easy to read; written to a temp file, then swapped in."""
+    """One bulb per line, so the file stays easy to read."""
     lines = ",\n".join("    " + json.dumps(b, ensure_ascii=False) for b in bulbs)
+    write_private(path, '{\n  "bulbs": [\n' + lines + "\n  ]\n}\n")
+
+
+def write_private(path: pathlib.Path, text: str) -> None:
+    """Replaces `path` with `text`, readable by its owner only (0600 on Linux and macOS).
+
+    The text goes to `<name>.tmp`, is flushed to disk, then renamed over the file, so a crash leaves
+    the old file or the new one, never half of one.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_text('{\n  "bulbs": [\n' + lines + "\n  ]\n}\n", encoding="utf-8")
-    temp.replace(path)
+    temp = path.with_name(path.name + ".tmp")
+    temp.unlink(missing_ok=True)  # one left by a crash could have any mode; a new file gets 0600
+    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(text.encode("utf-8"))
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    if os.name == "posix":
+        os.chmod(path, 0o600)  # the umask may have taken more than group and other bits
 
 
 def add_to_hub(hub: str, bulb: dict) -> str:
     """Adds one bulb to the hub; returns what happened, in words (never the key)."""
-    body = {"driver": "tuya", "id": bulb["id"], "address": bulb["ip"], "key": bulb["key"], "name": bulb["name"]}
-    request = urllib.request.Request(hub + "/api/devices", data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json"})
+    body = {"driver": "tuya", "id": bulb.get("id"), "address": bulb.get("ip"), "key": bulb.get("key"),
+            "name": bulb.get("name")}
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            return "added to the hub" if response.status == 201 else "already in the hub; key updated"
+        request = urllib.request.Request(hub + "/api/devices", data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=HUB_TIMEOUT) as response:
+            return "added to the hub" if response.status == 201 else "already in the hub; key and address updated"
     except urllib.error.HTTPError as error:
         try:
             problem = json.loads(error.read() or b"{}")
-        except ValueError:
+        except (OSError, ValueError):
             problem = {}
-        reasons = [m for messages in (problem.get("errors") or {}).values() for m in messages]
+        if not isinstance(problem, dict):
+            problem = {}
+        errors = problem.get("errors")
+        reasons = [m for messages in errors.values() for m in messages] if isinstance(errors, dict) else []
         return f"the hub refused it: {' '.join(reasons) or problem.get('title') or error.code}"
-    except urllib.error.URLError as error:
-        return f"the hub didn't answer: {error.reason}"
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        if isinstance(error, urllib.error.URLError):
+            error = error.reason
+        if isinstance(error, TimeoutError):
+            return "the hub didn't answer in time"
+        return f"the hub didn't answer: {error}"
 
 
 def main() -> None:
-    args = sys.argv[1:]
-    hub = os.environ.get("LOOMYN_HUB", "")
-    if "--hub" in args:
-        at = args.index("--hub")
-        hub = args[at + 1] if at + 1 < len(args) else ""
-        del args[at:at + 2]
-    hub = hub.rstrip("/")
-    if len(args) < 3:
-        sys.exit(__doc__)
-    flagx = pathlib.Path(args[0]).resolve()
-    config_path = pathlib.Path(args[1]).resolve()
-    wanted = dict(arg.split("=", 1) for arg in args[2:])  # device id -> IP
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("flagx", type=pathlib.Path, help="the FlagX folder")
+    parser.add_argument("config", type=pathlib.Path, help="the config file, such as config/bulbs.local.json")
+    parser.add_argument("bulbs", nargs="+", type=bulb_argument, metavar="<deviceId>=<ip>")
+    parser.add_argument("--hub", help="the hub's address, such as http://192.168.1.10 (or set LOOMYN_HUB)")
+    args = parser.parse_args()
+    raw_hub = args.hub or os.environ.get("LOOMYN_HUB", "")
+    hub = hub_url(raw_hub) if raw_hub.strip() else ""
+    flagx = args.flagx.resolve()
+    config_path = args.config.resolve()
+    wanted = dict(args.bulbs)  # device id -> IP
+    config = read_config(config_path)
 
     sys.path.insert(0, str(flagx))
-    api_module = importlib.import_module("pyscript_modules.tuya.api")
+    try:
+        api_module = importlib.import_module("pyscript_modules.tuya.api")
+    except ImportError as error:
+        sys.exit(f"Couldn't load FlagX from {flagx} ({error}). Is that its folder, with requests installed?")
     api_module.TUYA_ENDPOINT = SYLVANIA_ENDPOINT
     client_id, secret = sylvania_app_credentials(flagx / "pyscript_modules" / "tuya" / "const.py")
 
@@ -98,21 +183,30 @@ def main() -> None:
     del password
 
     on_account: dict[str, tuple[str, str]] = {}
-    for group in api.groups():
-        for device in api.devices(group["groupId"]):
-            on_account[device.id] = (device.name, device.localKey)
+    try:
+        for group in api.groups():
+            for device in api.devices(group["groupId"]):
+                on_account[device.id] = (device.name, device.localKey)
+    except Exception as error:  # noqa: BLE001 - FlagX's errors vary; never show a response
+        sys.exit(f"Listing the account's devices failed: {type(error).__name__}.")
 
     print("\nDevices on the account:")
     for device_id, (name, _) in on_account.items():
         print(f"  {name:<28} {device_id}{'   <- adding' if device_id in wanted else ''}")
 
-    config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {"bulbs": []}
     bulbs: list[dict] = config["bulbs"]
-    known = {b["id"]: b for b in bulbs}
+    known = {b.get("id"): b for b in bulbs if isinstance(b, dict)}
     added = []
+    moved = []
     for device_id, ip in wanted.items():
         if device_id in known:
-            print(f"  {device_id} is already in the config; left alone.")
+            entry = known[device_id]
+            if entry.get("ip") != ip:
+                print(f"  {device_id} is already in the config; its address changes from {entry.get('ip')} to {ip}.")
+                entry["ip"] = ip
+                moved.append(f"{entry.get('name', device_id)} ({ip})")
+            else:
+                print(f"  {device_id} is already in the config; left alone.")
         elif device_id not in on_account:
             print(f"  {device_id} isn't on this account; skipped.")
         else:
@@ -121,16 +215,17 @@ def main() -> None:
             bulbs.append(known[device_id])
             added.append(f"{name} ({ip})")
 
-    if added:
+    if added or moved:
         write_config(config_path, bulbs)
     print(f"\nAdded {len(added)}: {', '.join(added) or 'none'}. Keys went to {config_path.name}.")
+    if moved:
+        print(f"New addresses for {len(moved)}: {', '.join(moved)}.")
     if hub:
         for device_id in wanted:
             if device_id in known:
-                print(f"  {known[device_id]['name']}: {add_to_hub(hub, known[device_id])}")
+                print(f"  {known[device_id].get('name', device_id)}: {add_to_hub(hub, known[device_id])}")
     else:
         print("To add them to the hub, run this again with --hub http://<the hub's address>.")
-    input("Press Enter to close.")
 
 
 if __name__ == "__main__":

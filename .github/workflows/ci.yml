@@ -9,16 +9,41 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its running checks; every commit on main is checked in full.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  tools:
+    name: Tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python scripts compile
+        run: find tools -name '*.py' -print0 | xargs -0 -r python3 -I -X pycache_prefix=artifacts/pycache -m py_compile
+      - name: PowerShell scripts parse
+        shell: pwsh
+        run: |
+          $problems = foreach ($script in Get-ChildItem tools -Recurse -Filter *.ps1) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($e in $errors) { "$($script.FullName):$($e.Extent.StartLineNumber): $($e.Message)" }
+          }
+          if ($problems) { $problems; exit 1 }
+
   hub:
     name: Hub
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
@@ -32,17 +57,20 @@ jobs:
   dashboard:
     name: Dashboard
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: lts/*
+          node-version: 26
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -58,19 +86,24 @@ jobs:
   firmware:
     name: Firmware
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLATFORMIO_VERSION: 6.2.0
     defaults:
       run:
         working-directory: firmware
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - uses: actions/cache@v6
         with:
           path: ~/.platformio
-          key: platformio-${{ hashFiles('firmware/platformio.ini') }}
-      - run: pip install platformio
+          key: platformio-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install "platformio==$PLATFORMIO_VERSION"
       - name: Build
         run: pio run -e a19ccecwf
       - name: The update image fits the download partition
@@ -83,6 +116,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: firmware-images
+          if-no-files-found: error
           path: |
             firmware/.pio/build/a19ccecwf/firmware.uf2
             firmware/.pio/build/a19ccecwf/image_bk7231t_app.ota.ug.bin

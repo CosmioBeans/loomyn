@@ -15,6 +15,8 @@ local/
 # ---- Secrets: never in the repository ----
 *.local.json
 .env
+# The tools write key files to <name>.tmp first, then rename them.
+*.tmp
 
 # ---- Tooling ----
 *.user
@@ -22,9 +24,6 @@ local/
 .venv/
 venv/
 __pycache__/
-# Personal AI-assistant settings and notes
-.claude/
-CLAUDE.local.md
 
 # ---- Editors and OS ----
 .vscode/*

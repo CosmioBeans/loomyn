@@ -5,17 +5,17 @@
 Description=Loomyn hub (API, live events, dashboard)
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=/opt/loomyn/Hub.Server.dll
+AssertPathExists=/opt/loomyn/Hub.Server.dll
 
 [Service]
 Type=exec
 User=loomyn
 Group=loomyn
 WorkingDirectory=/opt/loomyn
-# Plain HTTP on the local network. Port 80 needs the capability below; or use
-# --urls http://0.0.0.0:8090 and drop it.
-ExecStart=/usr/bin/dotnet /opt/loomyn/Hub.Server.dll --urls http://0.0.0.0:80
-# Older hubs read their lamps from this file; the hub now imports it once, if it's there.
+# Plain HTTP on the local network, over IPv4 and IPv6 (* is every address). Port 80 needs the
+# capability below; or use --urls http://*:8090 and drop it.
+ExecStart=/usr/bin/dotnet /opt/loomyn/Hub.Server.dll --urls http://*:80
+# A bulb list from an older hub: imported once, when there's no device list yet.
 Environment=Hub__BulbConfigPath=/etc/loomyn/bulbs.json
 Environment=DOTNET_NOLOGO=1
 EnvironmentFile=-/etc/loomyn/loomyn.env
@@ -52,6 +52,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
+RemoveIPC=yes
 LockPersonality=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
