@@ -29,14 +29,10 @@
 >
   {#if name === 'chevron-down'}
     <path d="M6 8.25 10 12.25 14 8.25" />
-  {:else if name === 'chevron-left'}
-    <path d="M11.75 6 7.75 10 11.75 14" />
   {:else if name === 'chevron-right'}
     <path d="M8.25 6 12.25 10 8.25 14" />
   {:else if name === 'close'}
     <path d="M6 6 14 14M14 6 6 14" />
-  {:else if name === 'calendar'}
-    <path d="M4 5.75h12v10.5H4zM4 9.25h12M7.25 3.75v3M12.75 3.75v3" />
   {:else if name === 'more'}
     <g fill="currentColor" stroke="none">
       <rect x="3.5" y="8.75" width="2.5" height="2.5" />

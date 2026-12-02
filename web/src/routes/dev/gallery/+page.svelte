@@ -1,14 +1,12 @@
 <!--
-  Component gallery (development only): every component in every state, for review
- . Sample data only; nothing here talks to the lamps.
+  Component gallery (development only): every component in every state, for review.
+  Sample data only; nothing here talks to the lamps.
 -->
 <script lang="ts">
-  import { getLocalTimeZone, Time, today, type DateValue } from '@internationalized/date';
   import {
     Button,
     ColorDisc,
     ConfirmDialog,
-    DatePicker,
     Dialog,
     Fader,
     IconButton,
@@ -20,7 +18,6 @@
     Switch,
     TemperatureSlider,
     TextField,
-    TimeField,
     toasts,
     type DiscPin,
     type MenuEntry,
@@ -136,12 +133,6 @@
   ];
   const roomName = (value: string): string =>
     rooms.find((r) => r.value === value)?.label ?? 'no room';
-
-  // ---- Dates and times ----
-  let startDate = $state<DateValue | undefined>(today(getLocalTimeZone()));
-  let noDate = $state<DateValue | undefined>(undefined);
-  let onAt = $state<Time | undefined>(new Time(19, 30));
-  let offAt = $state<Time | undefined>(undefined);
 
   // ---- Overlays and toasts ----
   const warmLight = $derived(toCss(lightColor(warm)));
@@ -453,7 +444,7 @@
       </div>
       <div class="row">
         <IconButton glyph="more" label="More options" />
-        <IconButton glyph="calendar" label="Calendar" variant="quiet" />
+        <IconButton glyph="chevron-down" label="Show more" variant="quiet" />
         <IconButton glyph="close" label="Close" />
         <IconButton glyph="close" label="Close (disabled)" disabled />
       </div>
@@ -495,30 +486,6 @@
         placeholder="Choose a room"
       />
       <Select label="Disabled" options={rooms} value="living" disabled />
-    </div>
-  </section>
-
-  <section class="part" aria-labelledby="g-dates">
-    <div class="part-head">
-      <h2 id="g-dates">Date and time</h2>
-      <p>
-        Type into the segments, or open the calendar. Times are spinbuttons, never scroll wheels;
-        12- or 24-hour follows the browser's language.
-      </p>
-    </div>
-    <div class="fields">
-      <div class="labeled">
-        <DatePicker label="Schedule starts" bind:value={startDate} />
-        <span class="caption num">Value: {startDate?.toString() ?? 'none'}</span>
-      </div>
-      <DatePicker label="No date yet" bind:value={noDate} minValue={today(getLocalTimeZone())} />
-      <div class="labeled">
-        <TimeField label="Turn on at" bind:value={onAt} />
-        <span class="caption num">Value: {onAt?.toString() ?? 'none'}</span>
-      </div>
-      <TimeField label="Turn off at" bind:value={offAt} />
-      <TimeField label="24-hour" value={new Time(6, 45)} hourCycle={24} />
-      <DatePicker label="Disabled" value={today(getLocalTimeZone())} disabled />
     </div>
   </section>
 

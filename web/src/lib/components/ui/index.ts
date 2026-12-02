@@ -13,10 +13,6 @@ export { default as Switch } from './Switch.svelte';
 export { default as TemperatureSlider } from './TemperatureSlider.svelte';
 export { default as TextField } from './TextField.svelte';
 
-// Dates and times
-export { default as DatePicker } from './DatePicker.svelte';
-export { default as TimeField } from './TimeField.svelte';
-
 // Overlays (sheets on phones)
 export { default as ConfirmDialog } from './ConfirmDialog.svelte';
 export { default as Dialog } from './Dialog.svelte';
