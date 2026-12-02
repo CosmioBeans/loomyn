@@ -1,4 +1,4 @@
-# Formatting and code-style rules for the whole repo (decision 0007).
+# Formatting and code-style rules for the whole repo.
 root = true
 
 [*]

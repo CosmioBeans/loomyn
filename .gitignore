@@ -1,4 +1,4 @@
-# ---- Generated output: always safe to delete (decision 0007) ----
+# ---- Generated output: always safe to delete ----
 artifacts/
 node_modules/
 firmware/.pio/
@@ -12,7 +12,7 @@ hub/src/Hub.Server/wwwroot/
 # ---- Your own working area: development state, downloads, scratch ----
 local/
 
-# ---- Secrets: never in the repository (decision 0008) ----
+# ---- Secrets: never in the repository ----
 *.local.json
 .env
 

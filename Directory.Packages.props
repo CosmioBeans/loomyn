@@ -1,5 +1,5 @@
 <Project>
-  <!-- Central NuGet versions: projects reference packages without a version (decision 0007).
+  <!-- Central NuGet versions: projects reference packages without a version.
        Stay on the .NET 10 (LTS) line for Microsoft.Extensions.* and Serilog.AspNetCore. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>

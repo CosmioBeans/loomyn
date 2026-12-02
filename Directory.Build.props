@@ -1,10 +1,10 @@
 <Project>
-  <!-- Shared settings for every .NET project in the repo (decision 0007). -->
+  <!-- Shared settings for every .NET project in the repo. -->
   <PropertyGroup>
     <!-- All bin/obj/publish output goes to <repo>/artifacts, never next to the source. -->
     <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
 
-    <!-- Hub + web version (SemVer 0.y.z until the API settles); see CHANGELOG.md. -->
+    <!-- Hub + web version (SemVer 0.y.z until the API settles). -->
     <Version>0.1.0</Version>
 
     <TargetFramework>net10.0</TargetFramework>
