@@ -1,0 +1,18 @@
+# Normalize line endings; working copies match .editorconfig (LF by default, CRLF for C#/PowerShell).
+* text=auto eol=lf
+
+*.cs      text eol=crlf
+*.csproj  text eol=crlf
+*.slnx    text eol=crlf
+*.props   text eol=crlf
+*.ps1     text eol=crlf
+*.sh      text eol=lf
+
+# Binary files are never diffed or merged as text.
+*.bin     binary
+*.uf2     binary
+*.png     binary
+*.jpg     binary
+*.woff2   binary
+*.ttf     binary
+*.ico     binary

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The hub host: HTTP API, live events, static dashboard files, logging. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Hub.Core\Hub.Core.csproj" />
+    <ProjectReference Include="..\Hub.Devices\Hub.Devices.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hub.Server.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,88 @@
+# The same checks as tools/check.ps1 -Firmware, one job per part.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hub:
+    name: Hub
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Formatting
+        run: dotnet format Loomyn.slnx --verify-no-changes
+      - name: Build (Release, warnings are errors)
+        run: dotnet build Loomyn.slnx -c Release -nologo
+      - name: Tests
+        run: dotnet test --solution Loomyn.slnx -c Release --no-build --results-directory artifacts/test-results
+
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Formatting and lint
+        run: pnpm run lint
+      - name: Type check
+        run: pnpm run check
+      - name: Unit tests
+        run: pnpm test
+      - name: Build
+        run: pnpm run build
+
+  firmware:
+    name: Firmware
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio
+      - name: Build
+        run: pio run -e a19ccecwf
+      - name: The update image fits the download partition
+        run: |
+          size=$(stat -c %s .pio/build/a19ccecwf/image_bk7231t_app.ota.rbl)
+          echo "Update image: $size bytes of $((0xA6000))"
+          test "$size" -le $((0xA6000))
+      - name: Logic tests
+        run: pio test -e native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-images
+          path: |
+            firmware/.pio/build/a19ccecwf/firmware.uf2
+            firmware/.pio/build/a19ccecwf/image_bk7231t_app.ota.ug.bin

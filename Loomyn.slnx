@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/hub/">
+    <Project Path="hub/src/Hub.Core/Hub.Core.csproj" />
+    <Project Path="hub/src/Hub.Devices/Hub.Devices.csproj" />
+    <Project Path="hub/src/Hub.Server/Hub.Server.csproj" />
+  </Folder>
+  <Folder Name="/hub/tests/">
+    <Project Path="hub/tests/Hub.Core.Tests/Hub.Core.Tests.csproj" />
+    <Project Path="hub/tests/Hub.Devices.Tests/Hub.Devices.Tests.csproj" />
+    <Project Path="hub/tests/Hub.Server.Tests/Hub.Server.Tests.csproj" />
+  </Folder>
+</Solution>

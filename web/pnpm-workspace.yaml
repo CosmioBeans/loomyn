@@ -1,0 +1,11 @@
+engineStrict: true
+allowBuilds:
+  esbuild: true
+
+peerDependencyRules:
+  allowedVersions:
+    # bits-ui 2.22 pins runed 0.35, which declares SvelteKit 2 as an *optional* peer. Only runed's
+    # useSearchParams touches SvelteKit (`$app/environment`, kept in SvelteKit 3 as a deprecated
+    # alias of `$app/env`), and bits-ui never imports it. Our own code uses `$app/env`.
+    # Remove this once bits-ui moves to runed 0.38+ (which declares SvelteKit 3). Checked 2026-11-30.
+    runed>@sveltejs/kit: '3'

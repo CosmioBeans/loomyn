@@ -1,0 +1,25 @@
+<Project>
+  <!-- Shared settings for every .NET project in the repo (decision 0007). -->
+  <PropertyGroup>
+    <!-- All bin/obj/publish output goes to <repo>/artifacts, never next to the source. -->
+    <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
+
+    <!-- Hub + web version (SemVer 0.y.z until the API settles); see CHANGELOG.md. -->
+    <Version>0.1.0</Version>
+
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- Code quality: recommended analyzers, .editorconfig style enforced at build time. -->
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Warnings are errors for Release builds and checks; Debug stays forgiving while experimenting. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

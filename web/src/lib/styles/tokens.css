@@ -1,0 +1,117 @@
+/* ==========================================================================
+   Loomyn design tokens: the single source for color, type,
+   space, shape and motion.
+   ========================================================================== */
+
+/* ---- Typefaces (SIL Open Font License; see fonts/OFL-*.txt) ---- */
+@font-face {
+  font-family: 'Mona Sans';
+  src: url('/fonts/mona-sans-variable.ttf') format('truetype');
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Doto';
+  src: url('/fonts/doto-variable.ttf') format('truetype');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* Animatable light properties: registered so color and level interpolate. */
+@property --lamp {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: oklch(0.5 0 0);
+}
+@property --level {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* ---- The room: neutral surfaces, lighter = higher. No fixed accent. ---- */
+  --room-0: oklch(0.135 0.004 285); /* page: the dark room            */
+  --room-1: oklch(0.172 0.005 285); /* tiles, rows                     */
+  --room-2: oklch(0.21 0.006 285); /* raised: sheets, popovers        */
+  --room-3: oklch(0.25 0.006 285); /* wells: fader and switch tracks  */
+  --room-4: oklch(0.29 0.006 285); /* controls on raised surfaces     */
+  --line: oklch(0.27 0.006 285); /* hairline, about +0.1 L over room-1 */
+  --wash: oklch(0.93 0.004 285 / 0.07); /* hover on any surface: ink laid thinly over it */
+
+  /* ---- Ink: never pure white (halation). Contrast on room-0 in comments. ---- */
+  --ink-1: oklch(0.93 0.004 285); /* primary text      ~15:1 */
+  --ink-2: oklch(0.72 0.008 285); /* secondary text    ~7:1  */
+  --ink-3: oklch(0.56 0.008 285); /* hints, large only ~3.8:1 */
+  --fault: oklch(0.68 0.15 28); /* offline / error: the only fixed hue */
+
+  /* ---- Type ---- */
+  --font-ui: 'Mona Sans', system-ui, sans-serif;
+  --font-dot: 'Doto', ui-monospace, monospace;
+
+  --text-caption: 0.75rem; /* 12 */
+  --text-label: 0.875rem; /* 14 */
+  --text-body: 1rem; /* 16 */
+  --text-title: 1.5625rem; /* 25 */
+  --text-display: clamp(2.5rem, 1.8rem + 3vw, 4.5rem); /* 40-72, live values */
+
+  /* ---- Space: 4pt base, 8pt rhythm ---- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
+
+  /* ---- Shape: radii by role, never one value everywhere ---- */
+  --r-indicator: 2px; /* swatches, markers, ticks */
+  --r-tile: 6px; /* tiles, wells, faders      */
+  --r-round: 999px; /* switches only             */
+
+  /* ---- Elevation: lighter surfaces, shadows only on real overlays ---- */
+  --shadow-overlay: 0 24px 48px -16px oklch(0 0 0 / 0.65);
+
+  /* ---- Touch ---- */
+  --target-min: 44px;
+  --fader-thickness: 56px;
+
+  /* ---- Motion ---- */
+  --dur-micro: 110ms; /* toggles, presses         */
+  --dur-ui: 200ms; /* segment moves, small UI  */
+  --dur-bloom: 280ms; /* a lamp switching on      */
+  --dur-decay: 520ms; /* a lamp fading off: the filament afterglow */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-decay: cubic-bezier(0.12, 0.6, 0.2, 1);
+  --stagger: 40ms;
+}
+
+/* ---- Lamp light ----
+   Give any element that shows a lamp's light the class "lit", and set --lamp (a color) and
+   --level (0-1) on it. The derived colors must be declared on that element itself: a custom
+   property that uses var() is resolved where it is declared, so declaring these on :root would
+   freeze them to :root's --lamp. Text keeps a fixed lightness so contrast holds for any hue;
+   fills keep the lamp's own color, its lightness held in a band so blue doesn't vanish and green
+   doesn't glare. (Chroma raised after comparing with real lamps: red reads as red.) */
+:where(.lit) {
+  --lamp-ink: oklch(from var(--lamp) 0.84 min(c, 0.14) h); /* text, numerals        */
+  --lamp-fill: oklch(from var(--lamp) clamp(0.62, l, 0.78) min(c, 0.22) h); /* fills, on-switch */
+  --lamp-pool: oklch(from var(--lamp) l min(c, 0.22) h); /* the light itself      */
+}
+
+/* Reduced motion: keep color and light changes, drop movement, shorten everything. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 1ms;
+    --dur-ui: 1ms;
+    --dur-bloom: 160ms;
+    --dur-decay: 200ms;
+    --stagger: 0ms;
+  }
+}

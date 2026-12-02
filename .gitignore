@@ -1,0 +1,34 @@
+# ---- Generated output: always safe to delete (decision 0007) ----
+artifacts/
+node_modules/
+firmware/.pio/
+.pio/
+bin/
+obj/
+TestResults/
+# The dashboard's build output (written by web/, served by the hub)
+hub/src/Hub.Server/wwwroot/
+
+# ---- Your own working area: development state, downloads, scratch ----
+local/
+
+# ---- Secrets: never in the repository (decision 0008) ----
+*.local.json
+.env
+
+# ---- Tooling ----
+*.user
+.vs/
+.venv/
+venv/
+__pycache__/
+# Personal AI-assistant settings and notes
+.claude/
+CLAUDE.local.md
+
+# ---- Editors and OS ----
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+desktop.ini

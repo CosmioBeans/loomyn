@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Driver-neutral model of the home: bulb state, commands, and the driver contract.
+       No ASP.NET or device-protocol references belong here. -->
+</Project>
