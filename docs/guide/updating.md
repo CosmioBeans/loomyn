@@ -33,6 +33,6 @@ Open dashboards reconnect by themselves.
 
 **From a hub that read `/etc/loomyn/bulbs.json`:** at its first start the new hub copies that list
 into `/var/lib/loomyn/devices.json` once, and from then on keeps the list itself (add and change lamps
-with `lamp.py adopt` and the device API, as in [adding lamps](adding-lamps.md)). It no longer reads
-`bulbs.json` and says so in its log at each start; delete the file once you won't go back to the older
+with `lamp.py adopt` and the device API, as in [adding lamps](adding-lamps.md)). After that it ignores
+`bulbs.json`, and its log says so at each start; delete the file once you won't go back to the older
 hub.

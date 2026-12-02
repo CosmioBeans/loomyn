@@ -15,7 +15,7 @@ open or solder. Tested with cloudcutter commit `9d00f43` on a Raspberry Pi 4.
   OS works.
 - On it: Docker, `iw`, `tmux` and Git.
 - The firmware image for cloudcutter: `image_bk7231t_app.ota.ug.bin`, from a release or from your own
-  build (`firmware/.pio/build/a19ccecwf/` after `pio run`).
+  build (`firmware/.pio/build/a19ccecwf/` after `pio run -d firmware`).
 - The bulb, in a lamp or socket you can switch off and on.
 
 ## 1. Prepare the flashing machine

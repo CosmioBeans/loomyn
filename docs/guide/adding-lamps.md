@@ -16,7 +16,7 @@ later, standard library only) from a computer with WiFi and a copy of this repos
 
    It asks for your WiFi's name and password (the password isn't shown). The bulbs use **2.4 GHz**
    WiFi only. It makes the lamp a random 32-byte key, saves it in `config/lamps.local.json` before
-   sending anything, and never prints it.
+   sending it to the lamp, and never prints it.
 3. The lamp restarts onto your WiFi (about 20 seconds); its own network disappears. Switch your
    computer back to your usual network.
 
@@ -51,9 +51,14 @@ to check which bulb it is.
 
 ## Resetting a lamp
 
-Switch the lamp off and on **five times quickly** (each time on for under 4 seconds). It blinks three
-times and returns to setup mode: its WiFi, key and name are forgotten (the light is kept), and it opens
-`loomyn-xxxx` again. Set it up again from step 1; `adopt` then gives the hub its new key.
+Switch the lamp off and on at the wall **five times in a row**, leaving it on each time for between
+half a second and 4 seconds. On the fifth, it blinks three times and returns to setup mode: its WiFi,
+key and name are forgotten (the light is kept), and it opens `loomyn-xxxx` again. Set it up again from
+step 1; `adopt` then gives the hub its new key.
+
+A power-up shorter than half a second doesn't count, so a flickering supply can't reset the lamp.
+Leaving it on for 4 seconds, or any restart that isn't from the wall (an update, a restart from the
+hub, a crash), starts the count over.
 
 ## Changing a lamp's address, or removing it
 
@@ -68,4 +73,5 @@ curl -X DELETE http://<hub>/api/devices/<id>
 lamp also takes it out of its room, zones and scenes. It keeps its key until you reset it.
 
 If a lamp loses your WiFi for 5 minutes (a new router, a changed password), it opens `loomyn-xxxx` as
-well while it keeps trying. On that network it still accepts only signed requests.
+well while it keeps trying. On that network it still accepts only signed requests. To move it to a
+new network, reset it and set it up again.

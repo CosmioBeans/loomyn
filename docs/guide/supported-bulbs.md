@@ -18,7 +18,7 @@ into the warm white.
 ## What Loomyn's firmware gives these bulbs
 
 - White from 1800 to 6500 K (the stock firmware stops at 2700 K), and full color.
-- Smooth fades; brightness that looks even from 1 to 100 %.
+- Smooth fades; brightness that looks even from 1 to 100%.
 - The light comes back as it was after a power cut or the wall switch.
 - Signed commands only, updates over the air, and no cloud.
 
