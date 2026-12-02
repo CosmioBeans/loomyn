@@ -39,9 +39,18 @@ const char *parseChange(const char *body, Change &out);
 /// The light after a change.
 Light applied(const Light &light, const Change &change);
 
-/// One field of a form-encoded body, percent-decoded ("+" is a space). False if it's missing,
-/// badly encoded, or longer than size - 1.
-bool formField(const char *body, const char *name, char *out, size_t size);
+enum class Field : uint8_t { Found, Missing, Invalid };
+
+/// One field of a form-encoded body, percent-decoded ("+" is a space) into `out`. Invalid when it has
+/// no "=", is badly encoded, or is longer than size - 1; `out` is only complete when Found.
+Field formField(const char *body, const char *name, char *out, size_t size);
+
+/// The length of the well-formed UTF-8 sequence (RFC 3629) that starts `text`, at most `length`
+/// bytes long; 0 if there is none there (a stray byte, an overlong form, a surrogate, past U+10FFFF).
+size_t utf8Length(const char *text, size_t length);
+
+/// True when all `length` bytes are well-formed UTF-8.
+bool isUtf8(const char *text, size_t length);
 
 /// The light as the hub reads it:
 /// {"power":true,"mode":"white","brightness":60,"kelvin":3000,"hue":0,"saturation":100}

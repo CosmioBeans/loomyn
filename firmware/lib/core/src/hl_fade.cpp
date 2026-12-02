@@ -35,4 +35,10 @@ Drive Fader::at(uint32_t now) const {
 
 bool Fader::moving(uint32_t now) const { return duration_ != 0 && now - start_ < duration_; }
 
+void Fader::settle(uint32_t now) {
+    if (duration_ == 0 || moving(now)) return;
+    from_ = to_;
+    duration_ = 0;
+}
+
 }  // namespace hl

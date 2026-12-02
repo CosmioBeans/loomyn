@@ -76,6 +76,7 @@ void Sha256::compress(const uint8_t block[64]) {
     state_[5] += f;
     state_[6] += g;
     state_[7] += h;
+    wipe(w, sizeof w);  // holds the padded key while HMAC hashes it
 }
 
 void Sha256::update(const uint8_t *data, size_t length) {
@@ -119,6 +120,7 @@ void HmacSha256::begin(const uint8_t *key, size_t keyLength) {
         Sha256 hash;
         hash.update(key, keyLength);
         hash.finish(block);
+        wipe(&hash, sizeof hash);
     } else if (keyLength > 0) {
         std::memcpy(block, key, keyLength);
     }
@@ -131,11 +133,8 @@ void HmacSha256::begin(const uint8_t *key, size_t keyLength) {
     outer_.reset();
     outer_.update(pad, sizeof pad);
 
-    // Don't leave key material on the stack.
-    volatile uint8_t *wipe = block;
-    for (size_t i = 0; i < sizeof block; i++) wipe[i] = 0;
-    wipe = pad;
-    for (size_t i = 0; i < sizeof pad; i++) wipe[i] = 0;
+    wipe(block, sizeof block);
+    wipe(pad, sizeof pad);
 }
 
 void HmacSha256::update(const uint8_t *data, size_t length) { inner_.update(data, length); }
@@ -145,6 +144,19 @@ void HmacSha256::finish(uint8_t mac[kSha256Size]) {
     inner_.finish(innerDigest);
     outer_.update(innerDigest, sizeof innerDigest);
     outer_.finish(mac);
+    wipe(innerDigest, sizeof innerDigest);
+    wipe(&inner_, sizeof inner_);
+    wipe(&outer_, sizeof outer_);
+}
+
+HmacSha256::~HmacSha256() {
+    wipe(&inner_, sizeof inner_);
+    wipe(&outer_, sizeof outer_);
+}
+
+void wipe(void *data, size_t length) {
+    volatile uint8_t *bytes = static_cast<volatile uint8_t *>(data);
+    for (size_t i = 0; i < length; i++) bytes[i] = 0;
 }
 
 bool equalInConstantTime(const uint8_t *a, const uint8_t *b, size_t length) {

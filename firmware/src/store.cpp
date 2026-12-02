@@ -22,8 +22,20 @@ struct SavedLight {
 };
 constexpr uint8_t kLightVersion = 1;
 
+/// True when `key` already holds exactly these bytes. The copy read back may be a key, so it's wiped.
+bool holds(const char *key, const void *data, size_t length) {
+    uint8_t current[128];
+    if (length == 0 || length > sizeof current) return false;
+    fdb_blob blob;
+    const size_t read = fdb_kv_get_blob(&db, key, fdb_blob_make(&blob, current, sizeof current));
+    const bool same = read == length && blob.saved.len == length && memcmp(current, data, length) == 0;
+    hl::wipe(current, sizeof current);
+    return same;
+}
+
 bool setBlob(const char *key, const void *data, size_t length) {
     if (!ready) return false;
+    if (holds(key, data, length)) return true;  // unchanged: spare the flash a write
     fdb_blob blob;
     return fdb_kv_set_blob(&db, key, fdb_blob_make(&blob, data, length)) == FDB_NO_ERR;
 }

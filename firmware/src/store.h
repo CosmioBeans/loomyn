@@ -1,6 +1,6 @@
 #pragma once
 // What the lamp keeps across power cuts, in FlashDB on the "kvs" flash partition (32 KB, wear
-// levelled). Never touches the RF "calibration" partition.
+// leveled). Never touches the RF "calibration" partition.
 
 #include <Arduino.h>
 

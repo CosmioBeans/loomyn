@@ -38,11 +38,11 @@ void macFor(const uint8_t key[kKeySize], const char *method, const char *path, c
     hmac.finish(mac);
 }
 
-bool isLowerHex(const char *text, size_t length) {
+bool isHex(const char *text, size_t length) {
     if (text == nullptr || std::strlen(text) != length) return false;
     for (size_t i = 0; i < length; i++) {
         const char c = text[i];
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
     }
     return true;
 }
@@ -52,12 +52,6 @@ bool isLowerHex(const char *text, size_t length) {
 void Auth::setKey(const uint8_t key[kKeySize]) {
     std::memcpy(key_, key, kKeySize);
     hasKey_ = true;
-}
-
-void Auth::clearKey() {
-    volatile uint8_t *wipe = key_;
-    for (size_t i = 0; i < kKeySize; i++) wipe[i] = 0;
-    hasKey_ = false;
 }
 
 void nextSessionSeed(const uint8_t previous[kSeedSize], const uint8_t mac[6], const uint8_t *noise,
@@ -72,18 +66,20 @@ void nextSessionSeed(const uint8_t previous[kSeedSize], const uint8_t mac[6], co
     sha.finish(next);
 }
 
-void Auth::newSession(const uint8_t random[kSessionBytes]) {
+void Auth::newSession(const uint8_t random[kSessionBytes], bool seedSaved) {
     toHex(random, kSessionBytes, session_);
     lastCounter_ = 0;
+    seedSaved_ = seedSaved;
 }
 
 Auth::Result Auth::check(const char *method, const char *path, const char *session, const char *counter,
                          const char *contentSha256, const char *signature) {
     if (!hasKey_) return Result::NoKey;
+    if (!seedSaved_) return Result::SeedNotSaved;
     uint64_t number = 0;
     uint8_t given[kSha256Size];
     if (method == nullptr || path == nullptr || !readCounter(counter, number) ||
-        !isLowerHex(contentSha256, 2 * kSha256Size) || !fromHex(signature, given, sizeof given))
+        !isHex(contentSha256, 2 * kSha256Size) || !fromHex(signature, given, sizeof given))
         return Result::Malformed;
     if (session == nullptr || std::strcmp(session, session_) != 0) return Result::WrongSession;
     if (number <= lastCounter_) return Result::Replayed;
@@ -100,6 +96,9 @@ const char *describe(Auth::Result result) {
     switch (result) {
         case Auth::Result::Ok: return "ok";
         case Auth::Result::NoKey: return "this lamp has no key yet (setup mode)";
+        case Auth::Result::SeedNotSaved:
+            return "the lamp couldn't save its session seed, so this session could repeat; signed requests are "
+                   "refused until it restarts";
         case Auth::Result::Malformed: return "missing or malformed X-Counter, X-Content-Sha256 or X-Signature";
         case Auth::Result::WrongSession: return "wrong session (the lamp restarted; read /api/info)";
         case Auth::Result::Replayed: return "counter already used";

@@ -12,13 +12,11 @@
 
 namespace network {
 
-enum class Mode : uint8_t { Setup, Joining, Online, Fallback };
-
 /// `ssid` empty: setup mode.
 void begin(const String &ssid, const String &password, const char *version);
 void loop(uint32_t now);
 
-Mode mode();
+/// "setup", "joining", "online" or "fallback".
 const char *modeName();
 /// "loomyn-xxxx": the lamp's own network and its mDNS host name.
 const String &hostName();

@@ -1,7 +1,7 @@
 {
   "name": "loomyn-core",
-  "version": "0.2.0",
-  "description": "The bulb firmware's logic without hardware: light model, fades, commands, signing, save schedule. Tested on the PC (test/).",
+  "version": "0.4.0",
+  "description": "The bulb firmware's logic without hardware: light model, fades, commands, signing, save schedule, power-cycle reset, uptime. Tested on the PC (test/).",
   "frameworks": "*",
   "platforms": "*",
   "build": {

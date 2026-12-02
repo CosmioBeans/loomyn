@@ -109,44 +109,86 @@ Light applied(const Light &light, const Change &change) {
     return next;
 }
 
-bool formField(const char *body, const char *name, char *out, size_t size) {
-    if (body == nullptr || name == nullptr || out == nullptr || size == 0) return false;
+Field formField(const char *body, const char *name, char *out, size_t size) {
+    if (body == nullptr || name == nullptr) return Field::Missing;
+    if (out == nullptr || size == 0) return Field::Invalid;
     const size_t nameLength = std::strlen(name);
     const char *p = body;
     while (*p != '\0') {
         const char *pairEnd = std::strchr(p, '&');
         if (pairEnd == nullptr) pairEnd = p + std::strlen(p);
-        if (static_cast<size_t>(pairEnd - p) > nameLength && std::strncmp(p, name, nameLength) == 0 &&
-            p[nameLength] == '=') {
-            size_t written = 0;
-            for (const char *v = p + nameLength + 1; v < pairEnd; v++) {
-                char c = *v;
-                if (c == '+') {
-                    c = ' ';
-                } else if (c == '%') {
-                    if (pairEnd - v < 3) return false;
-                    int value = 0;
-                    for (int i = 1; i <= 2; i++) {
-                        const char d = v[i];
-                        value <<= 4;
-                        if (d >= '0' && d <= '9') value |= d - '0';
-                        else if (d >= 'a' && d <= 'f') value |= d - 'a' + 10;
-                        else if (d >= 'A' && d <= 'F') value |= d - 'A' + 10;
-                        else return false;
+        const size_t pairLength = static_cast<size_t>(pairEnd - p);
+        if (pairLength >= nameLength && std::strncmp(p, name, nameLength) == 0) {
+            if (pairLength == nameLength) return Field::Invalid;  // the name with no "="
+            if (p[nameLength] == '=') {
+                size_t written = 0;
+                for (const char *v = p + nameLength + 1; v < pairEnd; v++) {
+                    char c = *v;
+                    if (c == '+') {
+                        c = ' ';
+                    } else if (c == '%') {
+                        if (pairEnd - v < 3) return Field::Invalid;
+                        int value = 0;
+                        for (int i = 1; i <= 2; i++) {
+                            const char d = v[i];
+                            value <<= 4;
+                            if (d >= '0' && d <= '9') value |= d - '0';
+                            else if (d >= 'a' && d <= 'f') value |= d - 'a' + 10;
+                            else if (d >= 'A' && d <= 'F') value |= d - 'A' + 10;
+                            else return Field::Invalid;
+                        }
+                        if (value == 0) return Field::Invalid;  // no NULs inside a value
+                        c = static_cast<char>(value);
+                        v += 2;
                     }
-                    if (value == 0) return false;  // no NULs inside a value
-                    c = static_cast<char>(value);
-                    v += 2;
+                    if (written + 1 >= size) return Field::Invalid;
+                    out[written++] = c;
                 }
-                if (written + 1 >= size) return false;
-                out[written++] = c;
+                out[written] = '\0';
+                return Field::Found;
             }
-            out[written] = '\0';
-            return true;
         }
         p = *pairEnd == '&' ? pairEnd + 1 : pairEnd;
     }
-    return false;
+    return Field::Missing;
+}
+
+size_t utf8Length(const char *text, size_t length) {
+    if (text == nullptr || length == 0) return 0;
+    const auto byte = [text](size_t i) { return static_cast<uint8_t>(text[i]); };
+    const uint8_t lead = byte(0);
+    if (lead < 0x80) return 1;
+    size_t size;
+    uint8_t low = 0x80, high = 0xBF;  // the range of the second byte
+    if (lead >= 0xC2 && lead <= 0xDF) {
+        size = 2;
+    } else if (lead >= 0xE0 && lead <= 0xEF) {
+        size = 3;
+        if (lead == 0xE0) low = 0xA0;   // no overlong forms
+        if (lead == 0xED) high = 0x9F;  // no surrogates
+    } else if (lead >= 0xF0 && lead <= 0xF4) {
+        size = 4;
+        if (lead == 0xF0) low = 0x90;   // no overlong forms
+        if (lead == 0xF4) high = 0x8F;  // nothing past U+10FFFF
+    } else {
+        return 0;
+    }
+    if (length < size) return 0;
+    if (byte(1) < low || byte(1) > high) return 0;
+    for (size_t i = 2; i < size; i++) {
+        if (byte(i) < 0x80 || byte(i) > 0xBF) return 0;
+    }
+    return size;
+}
+
+bool isUtf8(const char *text, size_t length) {
+    size_t i = 0;
+    while (i < length) {
+        const size_t step = utf8Length(text + i, length - i);
+        if (step == 0) return false;
+        i += step;
+    }
+    return true;
 }
 
 size_t stateJson(const Light &light, char *out, size_t size) {

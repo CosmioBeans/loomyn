@@ -8,8 +8,9 @@
 
 namespace lamp {
 
-/// Fades up to `light` from dark.
-void begin(const hl::Light &light, uint32_t now);
+/// Fades up to `light` from dark. `saved` is what flash holds; if `light` differs (the wall switch
+/// turned it on), that is saved too, so a later restart brings back what the lamp shows.
+void begin(const hl::Light &light, const hl::Light &saved, uint32_t now);
 void loop(uint32_t now);
 
 const hl::Light &light();

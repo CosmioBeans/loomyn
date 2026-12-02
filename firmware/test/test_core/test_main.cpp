@@ -5,6 +5,7 @@
 
 #include <unity.h>
 
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <set>
@@ -12,6 +13,7 @@
 
 #include "calibration.h"
 #include "hl_auth.h"
+#include "hl_clock.h"
 #include "hl_command.h"
 #include "hl_crypto.h"
 #include "hl_fade.h"
@@ -90,6 +92,37 @@ void hmac_matches_rfc_4231() {
                              hmacOf(std::string(131, '\xaa'), "Test Using Larger Than Block-Size Key - Hash Key First").c_str());
 }
 
+void hmac_wipes_its_state_and_works_again_after_begin() {
+    const std::string key = "Jefe";
+    const std::string message = "what do ya want for nothing?";
+    HmacSha256 mac;
+    uint8_t first[kSha256Size];
+    uint8_t second[kSha256Size];
+    mac.begin(reinterpret_cast<const uint8_t *>(key.data()), key.size());
+    mac.update(reinterpret_cast<const uint8_t *>(message.data()), message.size());
+    mac.finish(first);
+    // The key-derived state is gone: the object is all zeros after finish().
+    const uint8_t *raw = reinterpret_cast<const uint8_t *>(&mac);
+    for (size_t i = 0; i < sizeof mac; i++) TEST_ASSERT_EQUAL_HEX8(0, raw[i]);
+    mac.begin(reinterpret_cast<const uint8_t *>(key.data()), key.size());
+    mac.update(reinterpret_cast<const uint8_t *>(message.data()), message.size());
+    mac.finish(second);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(first, second, kSha256Size);
+}
+
+void wipe_clears_memory_and_wipe_on_exit_clears_it_on_the_way_out() {
+    uint8_t secret[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    wipe(secret, 4);
+    const uint8_t half[8] = {0, 0, 0, 0, 5, 6, 7, 8};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(half, secret, sizeof secret);
+    {
+        const WipeOnExit guard(secret, sizeof secret);
+        TEST_ASSERT_EQUAL_HEX8(8, secret[7]);  // still there inside the scope
+    }
+    const uint8_t zeros[8] = {0};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(zeros, secret, sizeof secret);
+}
+
 void hex_round_trips_and_refuses_anything_else() {
     uint8_t bytes[3];
     TEST_ASSERT_TRUE(fromHex("0aFf10", bytes, 3));
@@ -123,13 +156,13 @@ void a_signature_from_python_is_accepted() {
     TEST_ASSERT_EQUAL_STRING(bodyHash, sha256Of("power=1&brightness=60&kelvin=3000").c_str());
     // python: hmac.new(bytes(range(32)), b"POST /api/state\n0011223344556677\n42\n" + hash, sha256)
     const char *signature = "e02c5a4818ce2286cf8bcaf3c2e293a695b58f0d1facbf02417f48eecec62175";
-    char ours[65];
-    sign(kKey, "POST", "/api/state", "0011223344556677", 42, bodyHash, ours);
-    TEST_ASSERT_EQUAL_STRING(signature, ours);
+    char computed[65];
+    sign(kKey, "POST", "/api/state", "0011223344556677", 42, bodyHash, computed);
+    TEST_ASSERT_EQUAL_STRING(signature, computed);
     TEST_ASSERT_EQUAL(Auth::Result::Ok, auth.check("POST", "/api/state", "0011223344556677", "42", bodyHash, signature));
 }
 
-// What the lamps showed on 0.2.1: the chip's random generator gave every lamp the same bytes.
+// Constant noise: on the lamps tested, the chip's random generator returned the same bytes every time.
 const uint8_t kConstantNoise[36] = {0};
 
 std::string sessionOf(const uint8_t seed[kSeedSize]) {
@@ -238,6 +271,37 @@ void malformed_headers_and_a_missing_key_are_refused() {
                       auth.check("POST", "/api/state", auth.session(), "1", hash.c_str(), "abc"));
     TEST_ASSERT_EQUAL(Auth::Result::WrongSession,
                       auth.check("POST", "/api/state", nullptr, "1", hash.c_str(), signature.c_str()));
+}
+
+void the_body_hash_is_accepted_in_either_case() {
+    Auth auth;
+    auth.setKey(kKey);
+    auth.newSession(kSessionRandom);
+    std::string upper = sha256Of("power=1");
+    for (char &c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    char signature[65];
+    sign(kKey, "POST", "/api/state", auth.session(), 1, upper.c_str(), signature);
+    TEST_ASSERT_EQUAL(Auth::Result::Ok, auth.check("POST", "/api/state", auth.session(), "1", upper.c_str(), signature));
+}
+
+void a_session_whose_seed_wasnt_saved_refuses_every_signed_request() {
+    Auth auth;
+    auth.setKey(kKey);
+    auth.newSession(kSessionRandom, false);
+    const std::string hash = sha256Of("power=1");
+    char signature[65];
+    sign(kKey, "POST", "/api/state", auth.session(), 1, hash.c_str(), signature);
+    TEST_ASSERT_EQUAL(Auth::Result::SeedNotSaved,
+                      auth.check("POST", "/api/state", auth.session(), "1", hash.c_str(), signature));
+    TEST_ASSERT_NOT_NULL(std::strstr(describe(Auth::Result::SeedNotSaved), "session seed"));
+    // Without a key it's still setup mode.
+    Auth unclaimed;
+    unclaimed.newSession(kSessionRandom, false);
+    TEST_ASSERT_EQUAL(Auth::Result::NoKey,
+                      unclaimed.check("POST", "/api/state", unclaimed.session(), "1", hash.c_str(), signature));
+    // A session from a saved seed works again.
+    auth.newSession(kSessionRandom, true);
+    TEST_ASSERT_EQUAL(Auth::Result::Ok, auth.check("POST", "/api/state", auth.session(), "1", hash.c_str(), signature));
 }
 
 // ---------------------------------------------------------------- light
@@ -379,6 +443,28 @@ void fades_survive_the_millis_wrap() {
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 1, fader.at(start + 1000u).brightness);
 }
 
+void a_settled_fade_doesnt_replay_after_the_millis_wrap() {
+    Drive on, off;
+    on.mix = off.mix = {0, 0, 0, 1};
+    on.brightness = 1;
+    Fader fader;
+    fader.jump(on);
+    const uint32_t start = 1000;
+    fader.start(off, 400, start);  // turned off
+    fader.settle(start + 200);     // still fading: nothing to mark
+    TEST_ASSERT_TRUE(fader.moving(start + 200));
+    fader.settle(start + 400);
+    // 2^32 ms later, millis() reads `start` again: the lamp stays off instead of fading out again.
+    const uint32_t wrapped = static_cast<uint32_t>(start + (uint64_t{1} << 32));
+    TEST_ASSERT_EQUAL_UINT32(start, wrapped);
+    TEST_ASSERT_FALSE(fader.moving(wrapped));
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0, fader.at(wrapped).brightness);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0, fader.at(wrapped + 100).brightness);
+    // A new fade still starts from where the light is.
+    fader.start(on, 400, wrapped + 1000);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0, fader.at(wrapped + 1000).brightness);
+}
+
 // ---------------------------------------------------------------- commands
 
 void a_full_command_parses() {
@@ -455,18 +541,51 @@ void state_reads_back_as_json() {
 void form_fields_are_percent_decoded() {
     const char *body = "ssid=Home+Net&password=a%26b%3Dc&empty=&name=Desk";
     char value[33];
-    TEST_ASSERT_TRUE(formField(body, "ssid", value, sizeof value));
+    TEST_ASSERT_EQUAL(Field::Found, formField(body, "ssid", value, sizeof value));
     TEST_ASSERT_EQUAL_STRING("Home Net", value);
-    TEST_ASSERT_TRUE(formField(body, "password", value, sizeof value));
+    TEST_ASSERT_EQUAL(Field::Found, formField(body, "password", value, sizeof value));
     TEST_ASSERT_EQUAL_STRING("a&b=c", value);
-    TEST_ASSERT_TRUE(formField(body, "empty", value, sizeof value));
+    TEST_ASSERT_EQUAL(Field::Found, formField(body, "empty", value, sizeof value));
     TEST_ASSERT_EQUAL_STRING("", value);
-    TEST_ASSERT_FALSE(formField(body, "missing", value, sizeof value));
-    TEST_ASSERT_FALSE(formField(body, "nam", value, sizeof value));  // whole names only
-    TEST_ASSERT_FALSE(formField("x=%4", "x", value, sizeof value));
-    TEST_ASSERT_FALSE(formField("x=%zz", "x", value, sizeof value));
-    TEST_ASSERT_FALSE(formField("x=%00", "x", value, sizeof value));
-    TEST_ASSERT_FALSE(formField("x=abcdef", "x", value, 4));  // too long for the buffer
+    TEST_ASSERT_EQUAL(Field::Missing, formField(body, "missing", value, sizeof value));
+    TEST_ASSERT_EQUAL(Field::Missing, formField(body, "nam", value, sizeof value));  // whole names only
+}
+
+void a_bad_form_field_is_invalid_not_missing() {
+    char value[8];
+    TEST_ASSERT_EQUAL(Field::Invalid, formField("x=%4", "x", value, sizeof value));
+    TEST_ASSERT_EQUAL(Field::Invalid, formField("x=%zz", "x", value, sizeof value));
+    TEST_ASSERT_EQUAL(Field::Invalid, formField("x=%00", "x", value, sizeof value));
+    TEST_ASSERT_EQUAL(Field::Invalid, formField("x=abcdef", "x", value, 4));  // too long for the buffer
+    TEST_ASSERT_EQUAL(Field::Invalid, formField("ssid=Home&password", "password", value, sizeof value));  // no "="
+    // A password too long for /api/wifi's buffer is refused, never taken for an open network.
+    const std::string longPassword = "ssid=Home&password=" + std::string(70, 'p');
+    char password[65];
+    TEST_ASSERT_EQUAL(Field::Invalid, formField(longPassword.c_str(), "password", password, sizeof password));
+    TEST_ASSERT_EQUAL(Field::Missing, formField("ssid=Home", "password", password, sizeof password));
+    TEST_ASSERT_EQUAL(Field::Missing, formField(nullptr, "x", value, sizeof value));
+}
+
+void utf8_is_checked_sequence_by_sequence() {
+    TEST_ASSERT_TRUE(isUtf8("Desk lamp", 9));
+    TEST_ASSERT_TRUE(isUtf8("", 0));
+    const char *mixed = "Caf\xc3\xa9 \xe2\x98\x95 \xf0\x9f\x92\xa1";  // é, U+2615, U+1F4A1
+    TEST_ASSERT_TRUE(isUtf8(mixed, std::strlen(mixed)));
+    TEST_ASSERT_EQUAL(2u, utf8Length("\xc3\xa9", 2));
+    TEST_ASSERT_EQUAL(3u, utf8Length("\xe2\x98\x95", 3));
+    TEST_ASSERT_EQUAL(4u, utf8Length("\xf0\x9f\x92\xa1", 4));
+    TEST_ASSERT_EQUAL(4u, utf8Length("\xf4\x8f\xbf\xbf", 4));  // U+10FFFF, the last
+    TEST_ASSERT_FALSE(isUtf8("\xff", 1));                      // never in UTF-8
+    TEST_ASSERT_FALSE(isUtf8("\x80", 1));                      // a stray continuation byte
+    TEST_ASSERT_FALSE(isUtf8("\xc3", 1));                      // cut short
+    TEST_ASSERT_FALSE(isUtf8("\xe2\x98", 2));                  // cut short
+    TEST_ASSERT_FALSE(isUtf8("\xc3\x28", 2));                  // not a continuation byte
+    TEST_ASSERT_FALSE(isUtf8("\xc0\xaf", 2));                  // overlong "/"
+    TEST_ASSERT_FALSE(isUtf8("\xe0\x80\xaf", 3));              // overlong "/"
+    TEST_ASSERT_FALSE(isUtf8("\xf0\x80\x80\xaf", 4));          // overlong "/"
+    TEST_ASSERT_FALSE(isUtf8("\xed\xa0\x80", 3));              // a surrogate, U+D800
+    TEST_ASSERT_FALSE(isUtf8("\xf4\x90\x80\x80", 4));          // past U+10FFFF
+    TEST_ASSERT_FALSE(isUtf8("ok\xe9", 3));                    // Latin-1, not UTF-8
 }
 
 // ---------------------------------------------------------------- saving
@@ -487,17 +606,99 @@ void saves_wait_for_the_light_to_settle_and_are_spaced_out() {
     TEST_ASSERT_TRUE(saves.due(69000));
 }
 
-void five_quick_power_cycles_reset() {
-    uint8_t count = 0;
-    for (int i = 0; i < 4; i++) {
-        count = PowerCycles::onBoot(count);
-        TEST_ASSERT_FALSE(PowerCycles::resetNow(count));
+// ---------------------------------------------------------------- boot
+
+void only_a_power_up_from_the_wall_turns_the_light_on() {
+    Light saved;
+    saved.power = false;
+    saved.brightness = 40;
+    const Light wall = lightAtBoot(saved, true);
+    TEST_ASSERT_TRUE(wall.power);
+    TEST_ASSERT_EQUAL_UINT8(40, wall.brightness);
+    // An update, a restart request, the watchdog or a crash: back as it was.
+    TEST_ASSERT_FALSE(lightAtBoot(saved, false).power);
+    saved.power = true;
+    TEST_ASSERT_TRUE(lightAtBoot(saved, false).power);
+}
+
+/// One power-up from the wall lasting `onMs`, starting from `stored`; returns the stored count after
+/// it and whether it reset. The loop calls update() every few ms, as the firmware does.
+uint8_t powerUp(uint8_t stored, uint32_t onMs, bool fromWall, bool &reset) {
+    PowerCycles cycles(stored, fromWall);
+    reset = false;
+    for (uint32_t t = 0; t < onMs; t += 5) {
+        if (cycles.update(t)) reset = true;
+        if (cycles.unsaved()) {
+            stored = cycles.count();
+            cycles.saved();
+        }
     }
-    count = PowerCycles::onBoot(count);
-    TEST_ASSERT_TRUE(PowerCycles::resetNow(count));
-    TEST_ASSERT_EQUAL_UINT8(1, PowerCycles::onBoot(PowerCycles::kResetAfter));  // starts over
-    TEST_ASSERT_FALSE(PowerCycles::settled(3999));
-    TEST_ASSERT_TRUE(PowerCycles::settled(4000));
+    return stored;
+}
+
+void five_quick_power_ups_reset() {
+    uint8_t stored = 0;
+    bool reset = false;
+    for (int i = 1; i <= 4; i++) {
+        stored = powerUp(stored, 1500, true, reset);
+        TEST_ASSERT_FALSE(reset);
+        TEST_ASSERT_EQUAL_UINT8(i, stored);
+    }
+    stored = powerUp(stored, 1500, true, reset);
+    TEST_ASSERT_TRUE(reset);
+    TEST_ASSERT_EQUAL_UINT8(0, stored);  // starts over
+}
+
+void a_power_up_shorter_than_half_a_second_doesnt_count() {
+    bool reset = false;
+    TEST_ASSERT_EQUAL_UINT8(3, powerUp(3, 495, true, reset));  // a bounce or a brownout
+    TEST_ASSERT_FALSE(reset);
+    TEST_ASSERT_EQUAL_UINT8(4, powerUp(3, 505, true, reset));
+    // Four counted and any number of bounces: still no reset until a fifth real one.
+    TEST_ASSERT_EQUAL_UINT8(4, powerUp(4, 100, true, reset));
+    TEST_ASSERT_FALSE(reset);
+}
+
+void staying_on_for_four_seconds_clears_the_count() {
+    bool reset = false;
+    TEST_ASSERT_EQUAL_UINT8(4, powerUp(3, 3995, true, reset));
+    TEST_ASSERT_EQUAL_UINT8(0, powerUp(3, 4005, true, reset));  // counted at 0.5 s, cleared at 4 s
+    TEST_ASSERT_FALSE(reset);
+    // Already on for 4 s when first checked: not a quick flick, so not counted.
+    PowerCycles late(4, true);
+    TEST_ASSERT_FALSE(late.update(4000));
+    TEST_ASSERT_EQUAL_UINT8(0, late.count());
+}
+
+void other_restarts_clear_the_count_and_only_write_a_change() {
+    PowerCycles fromCrash(3, false);
+    TEST_ASSERT_TRUE(fromCrash.unsaved());  // 3 becomes 0
+    TEST_ASSERT_EQUAL_UINT8(0, fromCrash.count());
+    TEST_ASSERT_FALSE(fromCrash.update(1000));  // never counts
+    TEST_ASSERT_EQUAL_UINT8(0, fromCrash.count());
+    PowerCycles nothingToWrite(0, false);
+    TEST_ASSERT_FALSE(nothingToWrite.unsaved());
+    nothingToWrite.update(5000);
+    TEST_ASSERT_FALSE(nothingToWrite.unsaved());
+    // A wall power-up writes only when the count moves: nothing before it counts.
+    PowerCycles wall(2, true);
+    wall.update(100);
+    TEST_ASSERT_FALSE(wall.unsaved());
+    // A stored value out of range is taken as 0.
+    PowerCycles odd(200, true);
+    TEST_ASSERT_EQUAL_UINT8(0, odd.count());
+    TEST_ASSERT_FALSE(odd.update(600));
+    TEST_ASSERT_EQUAL_UINT8(1, odd.count());
+}
+
+void uptime_keeps_counting_past_the_millis_wrap() {
+    Uptime uptime;
+    TEST_ASSERT_EQUAL_UINT64(1000, uptime.update(1000));
+    TEST_ASSERT_EQUAL_UINT64(0xFFFFFF00u, uptime.update(0xFFFFFF00u));
+    TEST_ASSERT_EQUAL_UINT64(0x100000100ull, uptime.update(0x100u));  // wrapped once
+    TEST_ASSERT_EQUAL_UINT64(0x100000200ull, uptime.update(0x200u));
+    uptime.update(0xFFFFFFFFu);
+    TEST_ASSERT_EQUAL_UINT64(0x200000000ull, uptime.update(0));       // wrapped twice
 }
 
 int main() {
@@ -505,6 +706,8 @@ int main() {
     RUN_TEST(sha256_matches_the_published_vectors);
     RUN_TEST(sha256_gives_the_same_digest_however_the_data_is_split);
     RUN_TEST(hmac_matches_rfc_4231);
+    RUN_TEST(hmac_wipes_its_state_and_works_again_after_begin);
+    RUN_TEST(wipe_clears_memory_and_wipe_on_exit_clears_it_on_the_way_out);
     RUN_TEST(hex_round_trips_and_refuses_anything_else);
     RUN_TEST(equal_in_constant_time_compares_every_byte);
     RUN_TEST(a_signature_from_python_is_accepted);
@@ -514,6 +717,8 @@ int main() {
     RUN_TEST(a_new_session_refuses_requests_from_the_old_one);
     RUN_TEST(anything_changed_breaks_the_signature);
     RUN_TEST(malformed_headers_and_a_missing_key_are_refused);
+    RUN_TEST(the_body_hash_is_accepted_in_either_case);
+    RUN_TEST(a_session_whose_seed_wasnt_saved_refuses_every_signed_request);
     RUN_TEST(the_calibration_table_is_in_order_and_in_range);
     RUN_TEST(white_mixes_are_table_rows_and_interpolated_in_mireds_between);
     RUN_TEST(colors_are_hsv_at_full_value);
@@ -523,12 +728,20 @@ int main() {
     RUN_TEST(a_new_target_mid_fade_starts_from_where_the_light_is);
     RUN_TEST(coming_on_takes_the_new_color_at_once);
     RUN_TEST(fades_survive_the_millis_wrap);
+    RUN_TEST(a_settled_fade_doesnt_replay_after_the_millis_wrap);
     RUN_TEST(a_full_command_parses);
     RUN_TEST(bad_commands_say_what_is_wrong);
     RUN_TEST(color_and_white_switch_the_mode_like_the_hub);
     RUN_TEST(state_reads_back_as_json);
     RUN_TEST(form_fields_are_percent_decoded);
+    RUN_TEST(a_bad_form_field_is_invalid_not_missing);
+    RUN_TEST(utf8_is_checked_sequence_by_sequence);
     RUN_TEST(saves_wait_for_the_light_to_settle_and_are_spaced_out);
-    RUN_TEST(five_quick_power_cycles_reset);
+    RUN_TEST(only_a_power_up_from_the_wall_turns_the_light_on);
+    RUN_TEST(five_quick_power_ups_reset);
+    RUN_TEST(a_power_up_shorter_than_half_a_second_doesnt_count);
+    RUN_TEST(staying_on_for_four_seconds_clears_the_count);
+    RUN_TEST(other_restarts_clear_the_count_and_only_write_a_change);
+    RUN_TEST(uptime_keeps_counting_past_the_millis_wrap);
     return UNITY_END();
 }

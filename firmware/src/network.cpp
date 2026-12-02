@@ -7,7 +7,9 @@ namespace network {
 
 namespace {
 
-constexpr uint32_t kFallbackAfterMs = 5UL * 60UL * 1000UL;  // offline this long: open our network
+enum class Mode : uint8_t { Setup, Joining, Online, Fallback };
+
+constexpr uint32_t kFallbackAfterMs = 5UL * 60UL * 1000UL;  // offline this long: open its own network
 constexpr uint32_t kCloseFallbackAfterMs = 60UL * 1000UL;   // back online this long: close it
 
 Mode current = Mode::Setup;
@@ -101,8 +103,6 @@ void loop(uint32_t now) {
         current = Mode::Fallback;
     }
 }
-
-Mode mode() { return current; }
 
 const char *modeName() {
     switch (current) {

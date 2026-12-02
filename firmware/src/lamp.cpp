@@ -25,9 +25,10 @@ void show(uint32_t now) { leds::write(direct ? directDuty : hl::output(fader.at(
 
 }  // namespace
 
-void begin(const hl::Light &light, uint32_t now) {
+void begin(const hl::Light &light, const hl::Light &saved, uint32_t now) {
     current = light;
-    stored = light;
+    stored = saved;
+    if (current != stored) saves.changed(now);
     hl::Drive dark = hl::driveFor(light, CALIBRATION);
     dark.brightness = 0;
     fader.jump(dark);
@@ -36,6 +37,7 @@ void begin(const hl::Light &light, uint32_t now) {
 }
 
 void loop(uint32_t now) {
+    fader.settle(now);
     show(now);
     if (saves.due(now)) saveNow(now);
 }
