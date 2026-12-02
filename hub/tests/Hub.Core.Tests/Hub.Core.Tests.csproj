@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Tests for the home layout rules (pure functions). xUnit v3 on Microsoft.Testing.Platform. -->
+  <!-- Tests for the home layout and device list rules (pure functions). xUnit v3 on Microsoft.Testing.Platform. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>

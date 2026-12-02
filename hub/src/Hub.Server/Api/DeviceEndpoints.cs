@@ -39,7 +39,7 @@ public static class DeviceEndpoints
 
         // Remove a device, and its lamp from rooms, zones and scenes.
         devices.MapDelete("/{id}", async (string id, DeviceManager manager, CancellationToken ct) =>
-            ApiResults.From(await manager.RemoveAsync(id, ct), _ => TypedResults.NoContent()));
+            await manager.RemoveAsync(id, ct) ? Results.NoContent() : ApiResults.NotFound("device", id));
 
         return app;
     }

@@ -157,6 +157,31 @@ public sealed class DeviceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_list_with_an_empty_entry_is_unreadable()
+    {
+        Directory.CreateDirectory(StateDir);
+        await File.WriteAllTextAsync(DeviceFile, """{ "version": 1, "devices": [ null ] }""", Ct);
+
+        using var store = Open();
+
+        Assert.Single(Directory.GetFiles(StateDir, "devices.json.broken-*"));
+        Assert.Empty(store.Current.Devices);
+    }
+
+    [Fact]
+    public async Task A_list_that_cant_be_opened_stops_the_start_and_is_left_alone()
+    {
+        using (var store = Open()) await store.EditAsync(l => DeviceEdits.Put(l, Record("dev-a", "10.0.0.1")), Ct);
+
+        using (new FileStream(DeviceFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.ThrowsAny<IOException>(() => { using var store = Open(); });
+
+        Assert.Empty(Directory.GetFiles(StateDir, "devices.json.broken-*"));
+        using var reopened = Open();
+        Assert.Equal(["dev-a"], reopened.Current.Devices.Select(d => d.Id));
+    }
+
+    [Fact]
     public async Task The_file_says_nothing_but_the_devices()
     {
         using var store = Open();

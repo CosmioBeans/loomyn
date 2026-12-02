@@ -26,6 +26,12 @@ internal sealed class FakeBulb : IBulbDriver, ILampIdentity
     /// <summary>Not answering, like a real bulb while it retries the cloud: everything times out.</summary>
     public bool Silent { get; set; }
 
+    /// <summary>When set, it answers every command by refusing it, with this reason.</summary>
+    public string? Refusal { get; set; }
+
+    /// <summary>When set, reading its state or info throws this, like a driver with a bug.</summary>
+    public Exception? Fault { get; set; }
+
     // Who it is, for a Loomyn lamp's /api/info, and the key it takes.
     public string Mac { get; init; } = "02:00:00:00:00:01";
     public string Key { get; set; } = KeyOf(1);
@@ -38,11 +44,12 @@ internal sealed class FakeBulb : IBulbDriver, ILampIdentity
     public static string KeyOf(int n) => n.ToString("x2", CultureInfo.InvariantCulture).PadLeft(64, '0');
 
     public Task<BulbState> GetStateAsync(CancellationToken ct) =>
-        Task.FromResult(Silent ? BulbState.Offline(State) : State);
+        Fault is { } fault ? Task.FromException<BulbState>(fault) : Task.FromResult(Silent ? BulbState.Offline(State) : State);
 
     public Task<BulbState> SetAsync(BulbCommand command, CancellationToken ct)
     {
         if (Silent) return Task.FromResult(BulbState.Offline(State));
+        if (Refusal is { } why) return Task.FromException<BulbState>(new BulbRefusedException(why, State));
         lock (_gate)
         {
             _commands.Add(command);
@@ -57,7 +64,8 @@ internal sealed class FakeBulb : IBulbDriver, ILampIdentity
         }
     }
 
-    public Task<LampInfo?> ReadInfoAsync(CancellationToken ct) => Task.FromResult(Silent ? null : Info);
+    public Task<LampInfo?> ReadInfoAsync(CancellationToken ct) =>
+        Fault is { } fault ? Task.FromException<LampInfo?>(fault) : Task.FromResult(Silent ? null : Info);
 
     public Task<KeyCheck> CheckKeyAsync(CancellationToken ct) => Task.FromResult(Silent ? KeyCheck.NoAnswer : KeyCheck.Accepted);
 }
@@ -75,6 +83,12 @@ internal sealed class FakeNetwork : IBulbDriverFactory
     /// <summary>Every driver the hub has made, in order.</summary>
     public IReadOnlyList<FakeDriver> Drivers => [.. _drivers];
 
+    /// <summary>Called as a driver closes, before it reports closed.</summary>
+    public Action<DeviceRecord>? Closing { get; set; }
+
+    /// <summary>A device id the network makes no driver for (the factory throws).</summary>
+    public string? FailToCreate { get; set; }
+
     public FakeBulb Plug(string address, FakeBulb bulb)
     {
         _bulbs[address] = bulb;
@@ -87,6 +101,8 @@ internal sealed class FakeNetwork : IBulbDriverFactory
 
     public IBulbDriver Create(DeviceRecord device, string label)
     {
+        if (string.Equals(device.Id, FailToCreate, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"No driver for {device.Id} in this test.");
         var driver = new FakeDriver(this, device);
         _drivers.Enqueue(driver);
         return driver;
@@ -117,13 +133,14 @@ internal sealed class FakeDriver(FakeNetwork network, DeviceRecord device) : IBu
         HasKey ? Bulb!.SetAsync(command, ct) : Task.FromResult(BulbState.Offline(Bulb?.State));
 
     public Task<LampInfo?> ReadInfoAsync(CancellationToken ct) =>
-        Task.FromResult(device.Driver == DeviceDrivers.Loomyn ? Bulb?.Info : null);
+        device.Driver == DeviceDrivers.Loomyn && Bulb is { } bulb ? bulb.ReadInfoAsync(ct) : Task.FromResult<LampInfo?>(null);
 
     public Task<KeyCheck> CheckKeyAsync(CancellationToken ct) =>
         Task.FromResult(Bulb is null ? KeyCheck.NoAnswer : HasKey ? KeyCheck.Accepted : KeyCheck.Refused);
 
     public ValueTask DisposeAsync()
     {
+        network.Closing?.Invoke(device);
         Closed = true;
         return ValueTask.CompletedTask;
     }

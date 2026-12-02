@@ -57,7 +57,7 @@ public sealed class HomeStoreTests : IDisposable
             Assert.IsType<Edited>(await store.EditAsync(l => HomeEdits.AddScene(l, "Glow", "office",
                 [new SceneLight("lamp-a", true, LightMode.Color, 40, Hue: 280, Saturation: 70)]), Ct));
         }
-        // What a hub from before the switch to US English wrote.
+        // What older hubs wrote.
         var saved = await File.ReadAllTextAsync(HomeFile, Ct);
         await File.WriteAllTextAsync(HomeFile, saved.Replace("\"mode\": \"color\"", "\"mode\": \"colour\"", StringComparison.Ordinal), Ct);
 
@@ -87,6 +87,7 @@ public sealed class HomeStoreTests : IDisposable
 
         Assert.IsType<Invalid>(await store.EditAsync(l => HomeEdits.AddRoom(l, ""), Ct));
         Assert.IsType<Edited>(await store.EditAsync(l => HomeEdits.MoveLamp(l, "lamp-a", null), Ct));   // already in no room
+        Assert.IsType<Edited>(await store.EditAsync(l => HomeEdits.RenameLamp(l, "lamp-a", "Lamp A"), Ct));   // its name already
 
         Assert.Equal(1, store.Current.Revision);
         Assert.Equal(before, await File.ReadAllTextAsync(HomeFile, Ct));
@@ -107,6 +108,35 @@ public sealed class HomeStoreTests : IDisposable
         Assert.Single(Directory.GetFiles(_dir, "home.json.broken-*"));
         Assert.Equal(["office"], reopened.Current.Rooms.Select(r => r.Id));
         Assert.True(File.Exists(HomeFile));
+    }
+
+    [Theory]
+    [InlineData("\"id\": \"lamp-b\"", "\"id\": \"lamp-a\"")]   // two lamps with one id
+    [InlineData("\"rooms\": []", "\"rooms\": [ null ]")]       // an empty entry
+    public async Task A_layout_that_breaks_the_rules_is_kept_aside(string find, string replace)
+    {
+        using (Open()) { }
+        var text = await File.ReadAllTextAsync(HomeFile, Ct);
+        Assert.Contains(find, text, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(HomeFile, text.Replace(find, replace, StringComparison.Ordinal), Ct);
+
+        using var reopened = Open();
+
+        Assert.Single(Directory.GetFiles(_dir, "home.json.broken-*"));
+        Assert.Equal(["lamp-a", "lamp-b"], reopened.Current.Lamps.Select(l => l.Id));
+    }
+
+    [Fact]
+    public async Task A_layout_that_cant_be_opened_stops_the_start_and_is_left_alone()
+    {
+        using (Open()) { }
+        var before = await File.ReadAllTextAsync(HomeFile, Ct);
+
+        using (new FileStream(HomeFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.ThrowsAny<IOException>(() => { using var store = Open(); });
+
+        Assert.Empty(Directory.GetFiles(_dir, "home.json.broken-*"));
+        Assert.Equal(before, await File.ReadAllTextAsync(HomeFile, Ct));
     }
 
     [Fact]

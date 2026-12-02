@@ -58,8 +58,6 @@ public sealed partial class HomeStore : IDisposable
 
     public HomeLayout Current => Volatile.Read(ref _current);
 
-    public string FilePath => _path;
-
     /// <summary>
     /// Applies one edit. On success the new layout (with the next revision) is written to disk before
     /// anyone sees it; if writing fails, nothing changes and the exception propagates.
@@ -107,9 +105,9 @@ public sealed partial class HomeStore : IDisposable
         {
             return Read(_path);
         }
-        catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException or NotSupportedException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
-            // Never overwrite a file we couldn't read: keep it for a person to look at.
+            // Never overwrite an unreadable file: keep it for a person to look at.
             var aside = $"{_path}.broken-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
             File.Move(_path, aside);
             _log.LayoutUnreadable(_path, aside, ex);
@@ -126,20 +124,25 @@ public sealed partial class HomeStore : IDisposable
             _log.LayoutRestoredFromBackup(backup);
             return layout;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException or NotSupportedException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return null;
         }
     }
 
+    // A file whose contents can't be used. Any other failure to read it (locked, no permission, a
+    // disk error) is left to stop the start, with the file untouched.
+    private static bool IsUnreadable(Exception ex) => ex is JsonException or InvalidDataException or NotSupportedException;
+
     private static HomeLayout Read(string path)
     {
-        // Layouts saved before the switch to US English spell a scene light's mode "colour".
+        // Older layouts spell a scene light's mode "colour".
         var text = LegacyColorMode().Replace(File.ReadAllText(path), "\"mode\": \"color\"");
         var layout = JsonSerializer.Deserialize<HomeLayout>(text, FileJson)
             ?? throw new InvalidDataException("The file is empty.");
         if (layout.Version != HomeLayout.CurrentVersion)
             throw new InvalidDataException($"Layout version {layout.Version}; this hub reads version {HomeLayout.CurrentVersion}.");
+        if (HomeEdits.Problems(layout) is [var first, ..]) throw new InvalidDataException(first);
         return layout;
     }
 

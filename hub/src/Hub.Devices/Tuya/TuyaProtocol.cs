@@ -9,7 +9,7 @@ internal sealed record TuyaFrame(uint Seq, uint Cmd, uint RetCode, byte[] Payloa
 
 /// <summary>
 /// Tuya LAN protocol 3.3: framing, AES-128-ECB with the bulb's local key, CRC32.
-/// Our own implementation.
+/// An independent implementation.
 /// </summary>
 internal static class TuyaProtocol
 {
@@ -153,7 +153,7 @@ internal static class TuyaProtocol
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && frames.Count > 0)
         {
-            // Timed out after some replies arrived: return what we have.
+            // Timed out after some replies arrived: return those.
         }
         return frames;
     }

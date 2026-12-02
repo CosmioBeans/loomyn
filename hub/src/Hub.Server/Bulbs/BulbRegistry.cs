@@ -7,6 +7,13 @@ namespace Hub.Server.Bulbs;
 /// <summary>A bulb's new state, for live subscribers.</summary>
 public sealed record BulbUpdate(string DeviceId, BulbState State);
 
+/// <summary>What a command did: the bulb's state afterward and, if it answered but refused, why.</summary>
+public sealed record CommandOutcome(BulbState State, string? Refusal = null)
+{
+    /// <summary>The bulb answered and took the command.</summary>
+    public bool Worked => State.Online && Refusal is null;
+}
+
 /// <summary>
 /// Keeps every bulb's last known state, polls for changes, applies commands, and fans changes out
 /// to live subscribers. Works in device ids; the home layout (lamps, names, rooms) sits above it.
@@ -26,7 +33,7 @@ public sealed class BulbRegistry(
     private readonly ConcurrentDictionary<string, BulbState> _states = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastAnswer = new(StringComparer.OrdinalIgnoreCase);
     private readonly Broadcaster<BulbUpdate> _updates = new();
-    private readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(config.GetValue("Hub:PollSeconds", 5));
+    private readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(config.GetValue("Hub:PollSeconds", 5.0));
     private readonly TimeSpan _offlineAfter = TimeSpan.FromSeconds(config.GetValue("Hub:OfflineAfterSeconds", 25));
 
     public IReadOnlyList<BulbDevice> Devices => devices.All;
@@ -41,42 +48,35 @@ public sealed class BulbRegistry(
     /// Applies a command to one bulb and returns what really happened (offline if it failed, even
     /// while the bulb is still shown online during a short silence). Null if there's no such device.
     /// </summary>
-    public async Task<BulbState?> SetAsync(string deviceId, BulbCommand command, CancellationToken ct)
-    {
-        if (devices.Find(deviceId) is not { } device) return null;
-        var state = await device.Driver.SetAsync(command, ct);
-        Publish(device, state);
-        return state;
-    }
+    public async Task<CommandOutcome?> SetAsync(string deviceId, BulbCommand command, CancellationToken ct) =>
+        devices.Find(deviceId) is { } device ? await SendAsync(device, command, ct) : null;
 
-    /// <summary>Applies a command per bulb, all at once; returns each bulb's outcome. Unknown devices are skipped.</summary>
-    public async Task<IReadOnlyDictionary<string, BulbState>> ApplyAsync(
+    /// <summary>
+    /// Applies a command per bulb, all at once; returns each bulb's outcome. Unknown devices are
+    /// skipped, and a device named twice gets only its first command.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, CommandOutcome>> ApplyAsync(
         IEnumerable<(string DeviceId, BulbCommand Command)> commands, CancellationToken ct)
     {
         var results = await Task.WhenAll(commands
+            .DistinctBy(c => c.DeviceId, StringComparer.OrdinalIgnoreCase)
             .Select(c => (Device: devices.Find(c.DeviceId), c.Command))
             .Where(c => c.Device is not null)
-            .Select(async c =>
-            {
-                var state = await c.Device!.Driver.SetAsync(c.Command, ct);
-                Publish(c.Device!, state);
-                return (c.Device!.DeviceId, state);
-            }));
-        return results.ToDictionary(r => r.DeviceId, r => r.state, StringComparer.OrdinalIgnoreCase);
+            .Select(async c => (c.Device!.DeviceId, Outcome: await SendAsync(c.Device!, c.Command, ct))));
+        return results.ToDictionary(r => r.DeviceId, r => r.Outcome, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Every bulb's state now, then each change as it happens.</summary>
     public IAsyncEnumerable<BulbUpdate> SubscribeAsync(CancellationToken ct) =>
         _updates.SubscribeAsync(() => devices.All.Select(d => new BulbUpdate(d.DeviceId, State(d.DeviceId))), ct);
 
-    /// <summary>Asks every bulb for its state once (the background loop does this every few seconds).</summary>
-    internal Task PollAsync(CancellationToken ct) =>
-        Task.WhenAll(devices.All.Select(async d => Publish(d, await d.Driver.GetStateAsync(ct))));
+    /// <summary>Asks every bulb for its state once and waits for all of them.</summary>
+    internal Task PollAsync(CancellationToken ct) => Task.WhenAll(devices.All.Select(d => PollOneAsync(d, ct)));
 
     /// <summary>Asks one bulb for its state now (a bulb just added or moved), instead of at the next poll.</summary>
     public async Task RefreshAsync(string deviceId, CancellationToken ct)
     {
-        if (devices.Find(deviceId) is { } device) Publish(device, await device.Driver.GetStateAsync(ct));
+        if (devices.Find(deviceId) is { } device) await PollOneAsync(device, ct);
     }
 
     /// <summary>Drops what's known about a bulb that's been removed.</summary>
@@ -84,6 +84,42 @@ public sealed class BulbRegistry(
     {
         _states.TryRemove(deviceId, out _);
         _lastAnswer.TryRemove(deviceId, out _);
+    }
+
+    private async Task<CommandOutcome> SendAsync(BulbDevice device, BulbCommand command, CancellationToken ct)
+    {
+        try
+        {
+            var state = await device.Driver.SetAsync(command, ct);
+            Publish(device, state);
+            return new CommandOutcome(state);
+        }
+        catch (BulbRefusedException refused)
+        {
+            // A refusal is still an answer: the bulb is online, in the state it reported.
+            Publish(device, refused.State);
+            return new CommandOutcome(refused.State, refused.Message);
+        }
+    }
+
+    // Never throws, except when ct is canceled: a driver fault counts as no answer.
+    private async Task PollOneAsync(BulbDevice device, CancellationToken ct)
+    {
+        BulbState state;
+        try
+        {
+            state = await device.Driver.GetStateAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            log.PollFailed(device.Label, ex);
+            state = BulbState.Offline(State(device.DeviceId));
+        }
+        Publish(device, state);
     }
 
     private void Publish(BulbDevice device, BulbState state)
@@ -118,13 +154,27 @@ public sealed class BulbRegistry(
         _updates.Publish(new BulbUpdate(device.DeviceId, state));
     }
 
+    /// <summary>
+    /// Polls each bulb on its own: a bulb that's slow to answer, or busy with a command, misses ticks
+    /// without holding up the others. At shutdown, waits for the checks in flight.
+    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var polls = new Dictionary<BulbDevice, Task>(ReferenceEqualityComparer.Instance);
         using var timer = new PeriodicTimer(_pollInterval);
-        do
+        try
         {
-            await PollAsync(stoppingToken);
+            do
+            {
+                foreach (var done in polls.Where(p => p.Value.IsCompleted).Select(p => p.Key).ToList()) polls.Remove(done);
+                foreach (var device in devices.All.Where(d => !polls.ContainsKey(d)))
+                    polls[device] = PollOneAsync(device, stoppingToken);
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        finally
+        {
+            await Task.WhenAll(polls.Values);
+        }
     }
 }

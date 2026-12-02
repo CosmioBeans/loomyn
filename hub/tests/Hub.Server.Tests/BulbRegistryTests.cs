@@ -7,7 +7,7 @@ namespace Hub.Server.Tests;
 
 /// <summary>
 /// When a bulb counts as offline. Stock bulbs cut off from the cloud go quiet for a few seconds
-/// every five minutes; that must not show as "offline" (measured 2026-12-01, see BulbRegistry).
+/// every five minutes; that must not show as "offline" (see BulbRegistry).
 /// </summary>
 public sealed class BulbRegistryTests : IDisposable
 {
@@ -96,8 +96,77 @@ public sealed class BulbRegistryTests : IDisposable
 
         var outcome = await _registry.SetAsync("dev-a", new BulbCommand(Power: false), Ct);
 
-        Assert.False(outcome!.Online);   // the caller hears it didn't work...
-        Assert.True(Online);             // ...but the lamp isn't shown offline for a short silence
+        Assert.False(outcome!.State.Online);   // the caller hears it didn't work...
+        Assert.True(Online);                   // ...but the lamp isn't shown offline for a short silence
+    }
+
+    [Fact]
+    public async Task A_refusal_counts_as_an_answer()
+    {
+        _bulb.Refusal = "Refused the command (400: busy).";
+
+        var outcome = await _registry.SetAsync("dev-a", new BulbCommand(Power: false), Ct);
+
+        Assert.Equal("Refused the command (400: busy).", outcome!.Refusal);
+        Assert.True(outcome.State.Online);
+        Assert.True(Online);
+    }
+
+    [Fact]
+    public async Task A_bulb_named_twice_gets_one_command()
+    {
+        var outcomes = await _registry.ApplyAsync(
+            [("dev-a", new BulbCommand(Brightness: 10)), ("DEV-A", new BulbCommand(Brightness: 20))], Ct);
+
+        Assert.Equal(10, Assert.Single(outcomes).Value.State.Brightness);
+        Assert.Equal([new BulbCommand(Brightness: 10)], _bulb.Commands);
+    }
+
+    [Fact]
+    public async Task A_driver_that_throws_counts_as_not_answering_and_the_others_are_still_polled()
+    {
+        var broken = new FakeBulb { Fault = new InvalidOperationException("a driver bug") };
+        var fine = new FakeBulb();
+        using var devices = new BulbDevices([new BulbDevice("dev-x", "Lamp X", broken), new BulbDevice("dev-y", "Lamp Y", fine)]);
+        using var registry = new BulbRegistry(devices, new ConfigurationBuilder().Build(), NullLogger<BulbRegistry>.Instance, _time);
+
+        await registry.PollAsync(Ct);
+
+        Assert.False(registry.State("dev-x").Online);
+        Assert.True(registry.State("dev-y").Online);
+    }
+
+    [Fact]
+    public async Task A_slow_bulb_does_not_hold_up_polling_the_others()
+    {
+        var slow = new LateBulb();
+        var quick = new FakeBulb();
+        using var devices = new BulbDevices([new BulbDevice("dev-slow", "Slow", slow), new BulbDevice("dev-quick", "Quick", quick)]);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Hub:PollSeconds"] = "0.02" })
+            .Build();
+        using var registry = new BulbRegistry(devices, config, NullLogger<BulbRegistry>.Instance, _time);
+
+        await registry.StartAsync(Ct);
+        try
+        {
+            await Until(() => registry.State("dev-quick").Online);
+            quick.State = quick.State with { Brightness = 7 };   // the slow bulb still hasn't answered its first check
+
+            await Until(() => registry.State("dev-quick").Brightness == 7);
+        }
+        finally
+        {
+            slow.Answer.SetResult(BulbState.Offline(null));
+            await registry.StopAsync(Ct);
+        }
+
+        static async Task Until(Func<bool> condition)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(5));
+            while (!condition()) await Task.Delay(10, limit.Token);
+        }
     }
 
     [Fact]

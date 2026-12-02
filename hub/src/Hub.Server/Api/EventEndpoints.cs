@@ -18,6 +18,10 @@ public static class EventEndpoints
     /// <summary>The dashboard treats 40 seconds without any event as a dead connection.</summary>
     public static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(15);
 
+    // Events waiting to be written to one browser. One that falls this far behind loses its oldest
+    // events instead of holding memory without bound.
+    private const int OutboxSize = 256;
+
     public static IEndpointRouteBuilder MapEventStream(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/events", StreamAsync);
@@ -31,7 +35,8 @@ public static class EventEndpoints
         http.Response.Headers.CacheControl = "no-cache";
         var options = json.Value.SerializerOptions;
 
-        var outbox = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+        var outbox = Channel.CreateBounded<string>(
+            new BoundedChannelOptions(OutboxSize) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
         // Ends when the browser goes or the hub stops. Shutdown waits for open requests (30 s by
         // default) and systemd kills the hub after 15 s, so an open dashboard must not hold it up;
         // the dashboard reconnects to the next hub by itself.

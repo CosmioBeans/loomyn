@@ -98,16 +98,32 @@ public class FirmwareDriverTests
     }
 
     [Fact]
-    public async Task A_lamp_with_another_key_shows_as_not_answering()
+    public async Task A_lamp_with_another_key_refuses_and_stays_online()
     {
         using var lamp = new FakeLamp(key: [.. Enumerable.Repeat((byte)7, 32)]);
         using var driver = Driver(lamp);
 
-        var state = await driver.SetAsync(new BulbCommand(Power: true), TestContext.Current.CancellationToken);
+        var refused = await Assert.ThrowsAsync<BulbRefusedException>(
+            () => driver.SetAsync(new BulbCommand(Power: false), TestContext.Current.CancellationToken));
 
-        Assert.False(state.Online);
+        Assert.Equal("Refused the command (401: bad signature).", refused.Message);
+        Assert.True(refused.State.Online);
+        Assert.True(refused.State.Power);   // the light as it is
         Assert.Equal(2, lamp.Refused);      // first try, then once more with a fresh session
         Assert.Equal(0, lamp.Accepted);
+    }
+
+    [Fact]
+    public async Task A_command_the_lamp_refuses_says_why()
+    {
+        using var lamp = new FakeLamp { RefuseWith = "busy updating" };
+        using var driver = Driver(lamp);
+
+        var refused = await Assert.ThrowsAsync<BulbRefusedException>(
+            () => driver.SetAsync(new BulbCommand(Power: false), TestContext.Current.CancellationToken));
+
+        Assert.Equal("Refused the command (400: busy updating).", refused.Message);
+        Assert.True(refused.State.Online);
     }
 
     [Fact]
@@ -121,15 +137,26 @@ public class FirmwareDriverTests
     }
 
     [Fact]
+    public async Task A_reply_far_larger_than_a_lamps_counts_as_no_answer()
+    {
+        using var lamp = new FakeLamp { Padding = 100_000 };
+        using var driver = Driver(lamp);
+
+        Assert.False((await driver.GetStateAsync(TestContext.Current.CancellationToken)).Online);
+    }
+
+    [Fact]
     public async Task The_lamp_says_who_it_is()
     {
         using var lamp = new FakeLamp();
         using var driver = Driver(lamp);
+        using var silentLamp = new FakeLamp { Silent = true };
+        using var silent = Driver(silentLamp);
 
         var info = await driver.ReadInfoAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(new LampInfo("loomyn", "0.4.0", "a1:b2:c3:d4:e5:f6", null, "Bench lamp", true), info);
-        Assert.Null(await Driver(new FakeLamp { Silent = true }).ReadInfoAsync(TestContext.Current.CancellationToken));
+        Assert.Null(await silent.ReadInfoAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -148,10 +175,12 @@ public class FirmwareDriverTests
         using var right = Driver(lamp);
         using var wrong = new FirmwareDriver(new FirmwareBulbConfig("Bench lamp", "fw-bench", "lamp.test", new string('7', 64)),
             NullLogger<FirmwareDriver>.Instance, lamp, new FrozenTime());
+        using var silentLamp = new FakeLamp { Silent = true };
+        using var silent = Driver(silentLamp);
 
         Assert.Equal(KeyCheck.Accepted, await right.CheckKeyAsync(TestContext.Current.CancellationToken));
         Assert.Equal(KeyCheck.Refused, await wrong.CheckKeyAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(KeyCheck.NoAnswer, await Driver(new FakeLamp { Silent = true }).CheckKeyAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(KeyCheck.NoAnswer, await silent.CheckKeyAsync(TestContext.Current.CancellationToken));
         Assert.Null(lamp.LastBody);   // the light was never changed
     }
 
@@ -177,6 +206,21 @@ public class FirmwareDriverTests
         Assert.Equal(requests, lamp.Requests);   // nothing more went to the lamp
     }
 
+    [Fact]
+    public async Task A_driver_closed_at_shutdown_lets_a_request_still_finishing_end_cleanly()
+    {
+        // The lamp keeps the request after the hub gives up on it, so it ends after Dispose.
+        using var lamp = new FakeLamp { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Stubborn = true };
+        var driver = Driver(lamp);
+        var inFlight = driver.GetStateAsync(TestContext.Current.CancellationToken);
+
+        driver.Dispose();
+        lamp.Hold.SetResult();
+
+        await inFlight;   // releases the gate without an ObjectDisposedException
+        Assert.False((await driver.GetStateAsync(TestContext.Current.CancellationToken)).Online);
+    }
+
     static FirmwareDriver Driver(FakeLamp lamp) =>
         new(new FirmwareBulbConfig("Bench lamp", "fw-bench", "lamp.test", TestKeyHex),
             NullLogger<FirmwareDriver>.Instance, lamp, new FrozenTime());
@@ -199,6 +243,12 @@ public class FirmwareDriverTests
         public bool Claimed { get; init; } = true;
         /// <summary>While set, every request waits for it: a request in flight.</summary>
         public TaskCompletionSource? Hold { get; set; }
+        /// <summary>Keeps holding a request even after the hub cancels it.</summary>
+        public bool Stubborn { get; init; }
+        /// <summary>When set, a signed command is refused with this reason (400).</summary>
+        public string? RefuseWith { get; init; }
+        /// <summary>Characters of padding added to every state reply.</summary>
+        public int Padding { get; init; }
         public int Requests { get; private set; }
         public int Accepted { get; private set; }
         public int Refused { get; private set; }
@@ -214,7 +264,7 @@ public class FirmwareDriverTests
         {
             if (Silent) throw new HttpRequestException("No route to host");
             Requests++;
-            if (Hold is { } hold) await hold.Task.WaitAsync(ct);
+            if (Hold is { } hold) await (Stubborn ? hold.Task : hold.Task.WaitAsync(ct));
             var path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Get && path == "/api/info")
             {
@@ -246,6 +296,7 @@ public class FirmwareDriverTests
             _lastCounter = counter;
             Accepted++;
             if (body.Length == 0) return Json(HttpStatusCode.BadRequest, new { error = "nothing to change" });
+            if (RefuseWith is { } why) return Json(HttpStatusCode.BadRequest, new { error = why });
             LastBody = body;
             foreach (var pair in body.Split('&'))
             {
@@ -269,6 +320,7 @@ public class FirmwareDriverTests
             kelvin = _kelvin,
             hue = 0,
             saturation = 100,
+            pad = new string('x', Padding),
         });
 
         HttpResponseMessage Refuse(string why)

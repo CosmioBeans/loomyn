@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Device drivers: the stock Tuya firmware today, our own firmware later. -->
+  <!-- Device drivers: the stock Tuya firmware and Loomyn's firmware. -->
   <ItemGroup>
     <ProjectReference Include="..\Hub.Core\Hub.Core.csproj" />
   </ItemGroup>

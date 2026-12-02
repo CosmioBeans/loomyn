@@ -39,6 +39,6 @@ internal static partial class DeviceLog
     [LoggerMessage(EventId = 1019, Level = LogLevel.Warning, Message = "Device {Device}: {Problem}; left as it was")]
     public static partial void DeviceNotFilledIn(this ILogger logger, string device, string problem);
 
-    [LoggerMessage(EventId = 1020, Level = LogLevel.Error, Message = "Device {Device}: couldn't save what the lamp said about itself")]
+    [LoggerMessage(EventId = 1020, Level = LogLevel.Error, Message = "Device {Device}: couldn't record what the lamp says about itself")]
     public static partial void DeviceFillInFailed(this ILogger logger, string device, Exception exception);
 }

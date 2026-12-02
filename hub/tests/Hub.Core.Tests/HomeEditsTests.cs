@@ -60,6 +60,17 @@ public class HomeEditsTests
         Assert.Equal(["Lamp", "Lamp 2"], home.Lamps.Select(l => l.Name));
     }
 
+    [Fact]
+    public void A_numbered_name_stays_within_the_length_limit()
+    {
+        var name = new string('x', Ids.MaxNameLength);
+
+        var home = HomeEdits.Adopt(HomeLayout.Empty, [new("d1", name), new("d2", name)], out _);
+
+        Assert.Equal(name, home.Lamps[0].Name);
+        Assert.Equal(new string('x', Ids.MaxNameLength - 2) + " 2", home.Lamps[1].Name);
+    }
+
     // ---- rooms ----
 
     [Fact]
@@ -169,6 +180,30 @@ public class HomeEditsTests
     }
 
     [Fact]
+    public void Moving_away_the_only_lamp_of_a_rooms_scene_deletes_the_scene()
+    {
+        var edited = Assert.IsType<Edited>(HomeEdits.MoveLamp(Furnished(), "lamp-c", null));
+
+        Assert.Null(edited.Layout.Scene("night"));
+        Assert.Equal("moved lamp lamp-c from bedroom to no room (1 empty scene deleted)", edited.Change);
+    }
+
+    [Fact]
+    public void Edits_that_change_nothing_return_the_same_layout()
+    {
+        var home = Ok(HomeEdits.AddZone(Furnished(), "Ends", ["lamp-a", "lamp-c"]));
+
+        Assert.Same(home, Ok(HomeEdits.RenameRoom(home, "bedroom", " Bedroom ")));
+        Assert.Same(home, Ok(HomeEdits.RenameLamp(home, "lamp-a", "Lamp A")));
+        Assert.Same(home, Ok(HomeEdits.OrderRooms(home, ["LIVING-ROOM", "bedroom"])));
+        Assert.Same(home, Ok(HomeEdits.OrderLamps(home, ["lamp-a", "lamp-b", "lamp-c"])));
+        Assert.Same(home, Ok(HomeEdits.UpdateZone(home, "ends", "Ends", ["LAMP-A", "lamp-c"])));
+        Assert.Same(home, Ok(HomeEdits.UpdateScene(home, "night", "Night",
+            [new SceneLight("lamp-c", true, LightMode.Color, 5, Hue: 20, Saturation: 90)])));
+        Assert.NotSame(home, Ok(HomeEdits.RenameLamp(home, "lamp-a", "lamp a")));   // a change of case is a change
+    }
+
+    [Fact]
     public void Moving_a_lamp_where_it_already_is_changes_nothing()
     {
         var home = Furnished();
@@ -252,6 +287,31 @@ public class HomeEditsTests
         Assert.Equal(3, fixes.Count);   // two lamps unassigned, one scene deleted
         Assert.Same(home, HomeEdits.Repair(home, out var none));
         Assert.Empty(none);
+    }
+
+    [Fact]
+    public void Repair_deletes_a_scene_whose_lamps_are_all_gone()
+    {
+        var home = Furnished();
+        var broken = home with { Lamps = [.. home.Lamps.Where(l => l.Id != "lamp-c")] };
+
+        var repaired = HomeEdits.Repair(broken, out var fixes);
+
+        Assert.Null(repaired.Scene("night"));
+        Assert.Equal(["scene night had no lamps left; deleted"], fixes);
+    }
+
+    [Fact]
+    public void Problems_finds_empty_entries_and_ids_listed_twice()
+    {
+        var home = Furnished();
+        Assert.Empty(HomeEdits.Problems(home));
+
+        var twice = home with { Lamps = [.. home.Lamps, home.Lamps[0] with { Id = "LAMP-A", DeviceId = "dev-z" }] };
+        Assert.Equal(["lamp LAMP-A is listed twice"], HomeEdits.Problems(twice));
+
+        var empty = home with { Rooms = [.. home.Rooms, null!], Scenes = [home.Scenes[0] with { Lights = [null!] }] };
+        Assert.Equal(["a room entry is empty", "scene evening has an empty light"], HomeEdits.Problems(empty));
     }
 
     [Fact]

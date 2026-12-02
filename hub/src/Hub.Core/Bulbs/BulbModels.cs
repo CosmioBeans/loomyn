@@ -33,3 +33,12 @@ public sealed record BulbCommand(
 
 /// <summary>What a bulb can do: its white range in kelvin, and whether it makes color.</summary>
 public sealed record BulbCapabilities(int MinColorTempK, int MaxColorTempK, bool Color);
+
+/// <summary>
+/// The bulb answered but refused the command; the message says why. <see cref="State"/> is its
+/// light as it is now (it's online).
+/// </summary>
+public sealed class BulbRefusedException(string message, BulbState state) : Exception(message)
+{
+    public BulbState State { get; } = state;
+}

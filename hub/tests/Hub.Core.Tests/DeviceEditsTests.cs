@@ -81,6 +81,9 @@ public class DeviceEditsTests
         Assert.Equal("address", Assert.IsType<DeviceRefused>(DeviceEdits.ChangeAddress(list, "dev-a", "10.0.0.2")).Field);
         Assert.Same(list, Assert.IsType<DevicesChanged>(DeviceEdits.ChangeAddress(list, "dev-a", "10.0.0.1")).List);
         Assert.IsType<DeviceMissing>(DeviceEdits.ChangeAddress(list, "dev-z", "10.0.0.9"));
+
+        var named = List(Lamp("dev-a", "lamp.local", null));
+        Assert.Same(named, Assert.IsType<DevicesChanged>(DeviceEdits.ChangeAddress(named, "dev-a", "LAMP.local")).List);
     }
 
     [Fact]
@@ -162,6 +165,12 @@ public class DeviceEditsTests
 
         Assert.Equal(5, problems.Count);
         Assert.All(problems, p => Assert.DoesNotContain(OldKey, p, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_empty_entry_in_a_list_from_a_file_is_a_problem()
+    {
+        Assert.Equal(["device 1 is empty"], DeviceEdits.Problems(List(Lamp("dev-a", "10.0.0.1", null), null!)));
     }
 
     [Fact]

@@ -25,8 +25,8 @@ public sealed class BulbDriverFactory(ILoggerFactory loggers) : IBulbDriverFacto
         {
             DeviceDrivers.Loomyn => new FirmwareDriver(new FirmwareBulbConfig(label, device.Id, device.Address, device.Key),
                 loggers.CreateLogger<FirmwareDriver>()),
-            DeviceDrivers.Tuya => new TuyaDriver(new TuyaBulbConfig(label, device.Id, device.Address, device.Key,
-                device.ProtocolVersion ?? DeviceEdits.DefaultTuyaProtocol), loggers.CreateLogger<TuyaDriver>()),
+            DeviceDrivers.Tuya => new TuyaDriver(new TuyaBulbConfig(label, device.Id, device.Address, device.Key),
+                loggers.CreateLogger<TuyaDriver>()),
             _ => throw new ArgumentException($"Unknown driver \"{device.Driver}\".", nameof(device)),
         };
     }

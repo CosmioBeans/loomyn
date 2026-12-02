@@ -21,7 +21,10 @@ public sealed record DeviceView(
 /// lamp. A stock bulb needs <c>driver: "tuya"</c>, its device <c>id</c>, address and local key.
 /// <c>name</c> names a new lamp in the home layout (a lamp's own name, or "Lamp", if left out).
 /// </summary>
-public sealed record NewDevice(string? Address, string? Key, string? Name = null, string? Driver = null, string? Id = null, string? ProtocolVersion = null);
+public sealed record NewDevice(string? Address, string? Key, string? Name = null, string? Driver = null, string? Id = null, string? ProtocolVersion = null)
+{
+    public override string ToString() => $"new {Driver ?? DeviceDrivers.Loomyn} device at {Address}";   // never the key
+}
 
 /// <summary>
 /// Adds, moves and removes devices while the hub runs: the device list on disk, the live drivers and
@@ -95,11 +98,13 @@ public sealed class DeviceManager(
 
             var result = await store.EditAsync(l => DeviceEdits.Put(l, record), ct);
             if (result is not DevicesChanged changed) return result;
+
+            // The device is saved: the rest happens even if the caller has gone.
             var device = changed.Device;
             if (isNew)
             {
                 var lampName = name ?? Ids.CleanName(probed.OwnName).Name ?? "Lamp";
-                var added = await home.EditAsync(l => HomeEdits.AddLamp(l, device.Id, lampName), ct);
+                var added = await home.EditAsync(l => HomeEdits.AddLamp(l, device.Id, lampName), CancellationToken.None);
                 var label = added is Edited e && e.Layout.Lamp(e.Id) is { } lamp ? lamp.Name : device.Id;
                 bulbs.Add(new BulbDevice(device.Id, label, drivers.Create(device, label)));
             }
@@ -108,14 +113,20 @@ public sealed class DeviceManager(
                 var label = pausedLive?.Label ?? bulbs.Find(device.Id)?.Label ?? device.Id;
                 await bulbs.ReplaceAsync(new BulbDevice(device.Id, label, drivers.Create(device, label)));
             }
-            await registry.RefreshAsync(device.Id, ct);
+            await registry.RefreshAsync(device.Id, CancellationToken.None);
             return changed;
         }
         finally
         {
-            if (pausedLive is not null && bulbs.Find(pausedLive.DeviceId) is null && store.Current.Find(pausedLive.DeviceId) is { } kept)
-                bulbs.Add(pausedLive with { Driver = drivers.Create(kept, pausedLive.Label) });
-            _gate.Release();
+            try
+            {
+                if (pausedLive is not null && bulbs.Find(pausedLive.DeviceId) is null && store.Current.Find(pausedLive.DeviceId) is { } kept)
+                    bulbs.Add(pausedLive with { Driver = drivers.Create(kept, pausedLive.Label) });
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
     }
 
@@ -143,7 +154,8 @@ public sealed class DeviceManager(
                     return new DeviceRefused("address", $"Another lamp ({there.Mac}) answers at {address}.");
             }
 
-            if (await store.EditAsync(l => DeviceEdits.ChangeAddress(l, id, address), ct) is not DevicesChanged changed) return plan;
+            var edit = await store.EditAsync(l => DeviceEdits.ChangeAddress(l, id, address), ct);
+            if (edit is not DevicesChanged changed) return edit;
             var label = bulbs.Find(changed.Device.Id)?.Label ?? changed.Device.Id;
             await bulbs.ReplaceAsync(new BulbDevice(changed.Device.Id, label, drivers.Create(changed.Device, label)));
             await registry.RefreshAsync(changed.Device.Id, ct);
@@ -155,18 +167,24 @@ public sealed class DeviceManager(
         }
     }
 
-    /// <summary>Removes a device: from the list, the live drivers, and (with its lamp) the home layout.</summary>
-    public async Task<DeviceEdit> RemoveAsync(string id, CancellationToken ct)
+    /// <summary>
+    /// Removes a device: from the list, the live drivers, and (with its lamp) the home layout. A lamp
+    /// left behind by a device that's already gone is taken out too. False if there's neither.
+    /// </summary>
+    public async Task<bool> RemoveAsync(string id, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
             var result = await store.EditAsync(l => DeviceEdits.Remove(l, id), ct);
-            if (result is not DevicesChanged changed) return result;
-            await bulbs.RemoveAsync(changed.Device.Id);
-            registry.Forget(changed.Device.Id);
-            await home.EditAsync(l => HomeEdits.RemoveDevice(l, changed.Device.Id), ct);
-            return changed;
+            var deviceId = result is DevicesChanged changed ? changed.Device.Id : id;
+            if (result is not DevicesChanged && !home.Current.Lamps.Any(l => SameText(l.DeviceId, deviceId))) return false;
+
+            // The device is out of the list: the rest happens even if the caller has gone.
+            await bulbs.RemoveAsync(deviceId);
+            registry.Forget(deviceId);
+            await home.EditAsync(l => HomeEdits.RemoveDevice(l, deviceId), CancellationToken.None);
+            return true;
         }
         finally
         {
@@ -174,28 +192,39 @@ public sealed class DeviceManager(
         }
     }
 
-    /// <summary>Asks each Loomyn lamp whose MAC isn't known yet for its info, and records it.</summary>
+    /// <summary>
+    /// Asks each Loomyn lamp whose MAC isn't known yet for its info, and records it. A lamp that
+    /// fails is logged and skipped, so the others and the background loop carry on.
+    /// </summary>
     internal async Task FillInAsync(CancellationToken ct)
     {
         foreach (var device in store.Current.Devices.Where(d => d is { Driver: DeviceDrivers.Loomyn, Mac: null }))
         {
-            if (bulbs.Find(device.Id)?.Driver is not ILampIdentity lamp) continue;
-            if (await lamp.ReadInfoAsync(ct) is not { } info) continue;
-
-            await _gate.WaitAsync(ct);
             try
             {
-                var result = await store.EditAsync(l => DeviceEdits.FillIn(l, device.Id, info.Mac, info.Model), ct);
-                if (result is DeviceRefused refused && _warned.Add(device.Id)) log.DeviceNotFilledIn(device.Id, refused.Message);
+                await FillInOneAsync(device, ct);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 log.DeviceFillInFailed(device.Id, ex);
             }
-            finally
-            {
-                _gate.Release();
-            }
+        }
+    }
+
+    private async Task FillInOneAsync(DeviceRecord device, CancellationToken ct)
+    {
+        if (bulbs.Find(device.Id)?.Driver is not ILampIdentity lamp) return;
+        if (await lamp.ReadInfoAsync(ct) is not { } info) return;
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var result = await store.EditAsync(l => DeviceEdits.FillIn(l, device.Id, info.Mac, info.Model), ct);
+            if (result is DeviceRefused refused && _warned.Add(device.Id)) log.DeviceNotFilledIn(device.Id, refused.Message);
+        }
+        finally
+        {
+            _gate.Release();
         }
     }
 

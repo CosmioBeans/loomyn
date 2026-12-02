@@ -55,8 +55,6 @@ public sealed class DeviceStore : IDisposable
     /// <summary>The names the imported bulb list gave its bulbs (empty unless this start imported one).</summary>
     public IReadOnlyDictionary<string, string> ImportedNames { get; private set; } = new Dictionary<string, string>();
 
-    public string FilePath => _path;
-
     /// <summary>
     /// Applies one change. On success the new list is on disk before anyone sees it; if writing fails,
     /// nothing changes and the exception propagates.
@@ -92,9 +90,9 @@ public sealed class DeviceStore : IDisposable
         {
             return (Read(_path), false);
         }
-        catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException or NotSupportedException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
-            // Never overwrite a file we couldn't read: keep it for a person to look at.
+            // Never overwrite an unreadable file: keep it for a person to look at.
             var aside = $"{_path}.broken-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
             File.Move(_path, aside);
             Tighten(aside);
@@ -113,11 +111,15 @@ public sealed class DeviceStore : IDisposable
             _log.DeviceListRestoredFromBackup(backup);
             return list;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException or NotSupportedException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return null;
         }
     }
+
+    // A file whose contents can't be used. Any other failure to read it (locked, no permission, a
+    // disk error) is left to stop the start, with the file untouched.
+    private static bool IsUnreadable(Exception ex) => ex is JsonException or InvalidDataException or NotSupportedException;
 
     private static DeviceList Read(string path)
     {
@@ -160,7 +162,7 @@ public sealed class DeviceStore : IDisposable
     private void Write(DeviceList list)
     {
         var temp = _path + ".tmp";
-        File.Delete(temp);   // one left by a crash could have any mode; a new file gets ours
+        File.Delete(temp);   // one left by a crash could have any mode; a new file is owner-only
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = OwnerOnly;
         using (var stream = new FileStream(temp, options))

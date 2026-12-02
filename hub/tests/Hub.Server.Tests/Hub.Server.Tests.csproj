@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Tests for the hub host: the layout store (files) and the HTTP API (hosted in-process with
-       fake bulbs). xUnit v3 on Microsoft.Testing.Platform. -->
+  <!-- Tests for the hub host: the layout and device stores (files), the live drivers and registry,
+       and the HTTP API (hosted in-process with fake bulbs). xUnit v3 on Microsoft.Testing.Platform. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>

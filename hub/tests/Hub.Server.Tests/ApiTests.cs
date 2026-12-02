@@ -121,7 +121,7 @@ public sealed partial class ApiTests : IAsyncDisposable
 
         var home = await Get<HomeLayout>("/api/home");
         Assert.Equal([new Room("living-room", "Lounge")], home!.Rooms);
-        Assert.Equal(6, home.Revision);   // created, 4 changes
+        Assert.Equal(6, home.Revision);   // created, then 5 changes
     }
 
     [Fact]
@@ -166,6 +166,34 @@ public sealed partial class ApiTests : IAsyncDisposable
         await Problem(await Send(HttpMethod.Post, "/api/lamps/command", new { command = new { power = false } }), HttpStatusCode.BadRequest);
         await Problem(await Send(HttpMethod.Post, "/api/lamps/command", new { roomId = "office", all = true, command = new { power = false } }), HttpStatusCode.BadRequest);
         Assert.All([_a, _b, _c], bulb => Assert.True(bulb.State.Power));
+    }
+
+    [Fact]
+    public async Task A_group_command_needs_a_command()
+    {
+        await Problem(await Send(HttpMethod.Post, "/api/lamps/command", new { all = true }), HttpStatusCode.BadRequest);
+        var nullCommand = await Send(HttpMethod.Post, "/api/lamps/command", JsonDocument.Parse("""{ "all": true, "command": null }""").RootElement);
+        Assert.Equal(HttpStatusCode.BadRequest, nullCommand.StatusCode);
+
+        Assert.All([_a, _b, _c], bulb => Assert.Empty(bulb.Commands));
+    }
+
+    [Fact]
+    public async Task A_lamp_that_refuses_a_command_says_so_and_stays_online()
+    {
+        _a.Refusal = "Refused the command (400: busy updating).";
+
+        var problem = await Problem(await Send(HttpMethod.Post, "/api/lamps/lamp-a/command", new { power = false }), HttpStatusCode.Conflict);
+        Assert.Equal("Lamp A refused the command.", problem.GetProperty("title").GetString());
+        Assert.Equal("Refused the command (400: busy updating).", problem.GetProperty("detail").GetString());
+        Assert.True(problem.GetProperty("lamp").GetProperty("state").GetProperty("online").GetBoolean());
+
+        var group = await Send(HttpMethod.Post, "/api/lamps/command", new { all = true, command = new { power = false } });
+        Assert.Equal(HttpStatusCode.OK, group.StatusCode);
+        var lamps = (await group.Content.ReadFromJsonAsync<LampView[]>(Json, Ct))!;
+        Assert.Equal(["Refused the command (400: busy updating).", null, null], lamps.Select(l => l.Error));
+        Assert.All(lamps, l => Assert.True(l.State.Online));
+        Assert.True((await Get<LampView>("/api/lamps/lamp-a"))!.State.Online);
     }
 
     [Fact]
@@ -243,7 +271,7 @@ public sealed partial class ApiTests : IAsyncDisposable
     public async Task The_event_stream_ends_when_the_hub_stops()
     {
         // Otherwise an open dashboard holds up shutdown (30 s by default) and systemd kills the hub
-        // after 15 s, as it did on the VM on 2026-12-01.
+        // after 15 s.
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         cts.CancelAfter(TimeSpan.FromSeconds(10));
         using var response = await _http.GetAsync("/api/events", HttpCompletionOption.ResponseHeadersRead, cts.Token);

@@ -8,7 +8,7 @@ namespace Hub.Devices.Tuya;
 
 /// <summary>Connection details for one stock-firmware bulb (from the hub's device list).</summary>
 /// <param name="Name">What the logs call the bulb.</param>
-public sealed record TuyaBulbConfig(string Name, string Id, string Ip, string Key, string Version)
+public sealed record TuyaBulbConfig(string Name, string Id, string Ip, string Key)
 {
     public override string ToString() => $"{Name} ({Id}) at {Ip}";   // never the key
 }
@@ -39,11 +39,13 @@ public sealed class TuyaDriver(TuyaBulbConfig config, ILogger<TuyaDriver> log) :
 
     public BulbCapabilities Capabilities { get; } = new(MinK, MaxK, Color: true);
 
-    /// <summary>At shutdown: whatever is in flight is being cancelled anyway.</summary>
+    /// <summary>
+    /// At shutdown: whatever is in flight is canceled. The gate stays undisposed, so an exchange
+    /// still finishing can release it.
+    /// </summary>
     public void Dispose()
     {
         _closed = true;
-        _gate.Dispose();
     }
 
     /// <summary>

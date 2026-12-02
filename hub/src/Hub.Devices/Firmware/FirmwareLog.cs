@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 namespace Hub.Devices.Firmware;
 
 /// <summary>
-/// Source-generated log messages for our firmware's driver.
+/// Source-generated log messages for the Loomyn firmware driver.
 /// Event IDs: 12xx device state, 22xx commands. Never log keys or signatures.
 /// </summary>
 internal static partial class FirmwareLog
@@ -23,4 +23,7 @@ internal static partial class FirmwareLog
     [LoggerMessage(EventId = 2203, Level = LogLevel.Information,
         Message = "{Bulb} refused a signed request ({Reason}); reading its session again")]
     public static partial void SessionRenewed(this ILogger logger, string bulb, string reason);
+
+    [LoggerMessage(EventId = 2204, Level = LogLevel.Warning, Message = "{Bulb} refused a command: {Status} {Reason}")]
+    public static partial void CommandRefused(this ILogger logger, string bulb, int status, string reason);
 }

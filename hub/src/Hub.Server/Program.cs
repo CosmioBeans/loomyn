@@ -46,7 +46,11 @@ try
     });
 
     builder.Services.ConfigureHttpJsonOptions(o =>
-        o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
+    {
+        o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+        // A null where the API's types allow none is a bad request, not a failure further in.
+        o.SerializerOptions.RespectNullableAnnotations = true;
+    });
     builder.Services.AddHealthChecks();
     builder.Services.AddProblemDetails();
 

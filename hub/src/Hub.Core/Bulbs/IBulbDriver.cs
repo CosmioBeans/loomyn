@@ -1,8 +1,8 @@
 namespace Hub.Core.Bulbs;
 
 /// <summary>
-/// Talks to one bulb. Implementations: TuyaDriver (stock Sylvania firmware) today,
-/// our own firmware's driver later.
+/// Talks to one bulb. Implementations: TuyaDriver (the stock Sylvania/Tuya firmware) and
+/// FirmwareDriver (Loomyn's firmware).
 /// </summary>
 public interface IBulbDriver
 {
@@ -13,6 +13,9 @@ public interface IBulbDriver
 
     Task<BulbState> GetStateAsync(CancellationToken ct);
 
-    /// <summary>Applies the command and returns the bulb's state afterwards.</summary>
+    /// <summary>
+    /// Applies the command and returns the bulb's state afterward (offline if it didn't answer).
+    /// Throws <see cref="BulbRefusedException"/> when it answered but refused.
+    /// </summary>
     Task<BulbState> SetAsync(BulbCommand command, CancellationToken ct);
 }

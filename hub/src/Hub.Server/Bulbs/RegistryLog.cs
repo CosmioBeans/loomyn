@@ -15,4 +15,7 @@ internal static partial class RegistryLog
     [LoggerMessage(EventId = 1005, Level = LogLevel.Debug,
         Message = "{Bulb} missed a status check ({Seconds} s since its last answer); still shown online")]
     public static partial void BulbQuiet(this ILogger logger, string bulb, int seconds);
+
+    [LoggerMessage(EventId = 1006, Level = LogLevel.Warning, Message = "{Bulb}: the status check failed; counted as no answer")]
+    public static partial void PollFailed(this ILogger logger, string bulb, Exception exception);
 }

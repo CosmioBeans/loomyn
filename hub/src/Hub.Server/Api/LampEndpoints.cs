@@ -51,25 +51,16 @@ public static class LampEndpoints
 
         // Change one lamp: { "power": true, "brightness": 60, "colorTempK": 3000 } or { "hue": 240, "saturation": 100 }
         lamps.MapPost("/{id}/command", async (string id, BulbCommand command, Lamps all, CancellationToken ct) =>
-            await all.CommandAsync(id, command, ct) switch
-            {
-                null => ApiResults.NotFound("lamp", id),
-                { State.Online: false } offline => Results.Json(offline, statusCode: StatusCodes.Status502BadGateway),
-                var view => Results.Ok(view),
-            });
+            Answer(id, await all.CommandAsync(id, command, ct)));
 
         // Blink a lamp three times so you can tell which bulb it is; its light comes back as it was
         lamps.MapPost("/{id}/identify", async (string id, Lamps all, CancellationToken ct) =>
-            await all.IdentifyAsync(id, ct) switch
-            {
-                null => ApiResults.NotFound("lamp", id),
-                { State.Online: false } offline => Results.Json(offline, statusCode: StatusCodes.Status502BadGateway),
-                var view => Results.Ok(view),
-            });
+            Answer(id, await all.IdentifyAsync(id, ct)));
 
         // Change a group: { "roomId": "living-room", "command": { "power": false } }, or lampIds, zoneId, all: true
         lamps.MapPost("/command", async (GroupCommand body, Lamps all, CancellationToken ct) =>
         {
+            if (body.Command is null) return ApiResults.BadRequest("Give the change to make as \"command\", such as { \"power\": false }.");
             var (targets, problem) = all.Resolve(new LampTarget(body.LampIds, body.RoomId, body.ZoneId, body.All));
             if (targets is null) return ApiResults.BadRequest(problem!);
             return Results.Ok(await all.CommandManyAsync(targets, body.Command, ct));
@@ -77,6 +68,18 @@ public static class LampEndpoints
 
         return app;
     }
+
+    // One lamp after a command: 502 when its bulb didn't answer, 409 when it answered but refused
+    // (with the lamp, still online, as "lamp").
+    private static IResult Answer(string id, LampView? view) => view switch
+    {
+        null => ApiResults.NotFound("lamp", id),
+        { Error: { } refusal } => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
+            title: $"{view.Name} refused the command.", detail: refusal,
+            extensions: new Dictionary<string, object?> { ["lamp"] = view }),
+        { State.Online: false } => Results.Json(view, statusCode: StatusCodes.Status502BadGateway),
+        _ => Results.Ok(view),
+    };
 
     // PATCH needs to tell "roomId": null (take it out of its room) from no roomId at all.
     private static bool TryReadPatch(JsonObject body, out string? name, out bool hasRoom, out string? roomId, out string problem)

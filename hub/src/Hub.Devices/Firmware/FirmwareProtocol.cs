@@ -7,7 +7,7 @@ using Hub.Core.Bulbs;
 namespace Hub.Devices.Firmware;
 
 /// <summary>
-/// Our firmware's HTTP protocol: command bodies, state replies
+/// The HTTP protocol of Loomyn's firmware: command bodies, state replies
 /// and request signing. Pure functions; the driver does the I/O.
 /// </summary>
 public static class FirmwareProtocol

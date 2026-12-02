@@ -37,7 +37,7 @@ public sealed partial class ApiTests
         var devices = JsonSerializer.Deserialize<DeviceView[]>(text, Json)!;
 
         Assert.Equal(Imported, devices.Select(d => d.Id));
-        Assert.Equal(["loomyn", "loomyn", "tuya"], devices.Select(d => d.Driver));   // "home-lighting" is "loomyn" now
+        Assert.Equal(["loomyn", "loomyn", "tuya"], devices.Select(d => d.Driver));   // "home-lighting" reads as "loomyn"
         Assert.Equal(["10.0.0.1", "10.0.0.2", "10.0.0.3"], devices.Select(d => d.Address));
         Assert.Equal("3.3", devices[2].ProtocolVersion);
         Assert.Equal(["lamp-a", "lamp-b", "lamp-c"], devices.Select(d => d.LampId));
@@ -196,6 +196,53 @@ public sealed partial class ApiTests
         await Problem(await Send(HttpMethod.Delete, "/api/devices/dev-a"), HttpStatusCode.NotFound);
 
         static object Light(string lampId) => new { lampId, power = true, mode = "white", brightness = 50, colorTempK = 3000 };
+    }
+
+    [Fact]
+    public async Task Removing_a_device_already_gone_still_takes_out_its_lamp()
+    {
+        var home = _factory.Services.GetRequiredService<HomeStore>();
+        await home.EditAsync(l => HomeEdits.AddLamp(l, "dev-z", "Left behind"), Ct);   // its device isn't in the list
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Delete, "/api/devices/dev-z")).StatusCode);
+
+        Assert.Null(home.Current.Lamp("left-behind"));
+        await Problem(await Send(HttpMethod.Delete, "/api/devices/dev-z"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_removal_finishes_even_when_the_caller_leaves_partway()
+    {
+        var manager = _factory.Services.GetRequiredService<DeviceManager>();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _network.Closing = device => { if (device.Id == "dev-a") caller.Cancel(); };   // gone as its driver closes
+
+        Assert.True(await manager.RemoveAsync("dev-a", caller.Token));
+
+        Assert.Null((await Get<HomeLayout>("/api/home"))!.Lamp("lamp-a"));
+        Assert.Equal(["dev-b", "dev-c"], (await Get<DeviceView[]>("/api/devices"))!.Select(d => d.Id));
+    }
+
+    [Fact]
+    public async Task A_failure_while_putting_a_checked_lamp_back_frees_the_device_list()
+    {
+        var manager = _factory.Services.GetRequiredService<DeviceManager>();
+        _network.FailToCreate = "dev-a";
+
+        // dev-a's driver steps aside while its address is checked, then can't be made again.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AddAsync(new NewDevice("10.0.0.1", FakeBulb.KeyOf(0x99)), Ct));
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        Assert.True(await manager.RemoveAsync("dev-b", limit.Token));
+    }
+
+    [Fact]
+    public void A_new_device_never_prints_its_key()
+    {
+        var key = FakeBulb.KeyOf(0xd);
+
+        Assert.DoesNotContain(key, new NewDevice("10.0.0.4", key).ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

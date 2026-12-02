@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Hub.Devices.Firmware;
 
-/// <summary>Connection details for one lamp running our firmware (from the hub's device list).</summary>
+/// <summary>Connection details for one lamp running Loomyn's firmware (from the hub's device list).</summary>
 /// <param name="Name">What the logs call the lamp.</param>
 /// <param name="Key">The lamp's 32-byte key as 64 hex digits (made by tools/firmware/lamp.py setup).</param>
 public sealed record FirmwareBulbConfig(string Name, string Id, string Address, string Key)
@@ -16,7 +16,7 @@ public sealed record FirmwareBulbConfig(string Name, string Id, string Address, 
 }
 
 /// <summary>
-/// Driver for our own firmware: GET /api/state to read, signed POST /api/state to
+/// Driver for Loomyn's firmware: GET /api/state to read, signed POST /api/state to
 /// change. The lamp's session is read from /api/info and read again whenever the lamp refuses a
 /// signature (it restarted). Counters come from the clock, so they keep going up across hub restarts.
 /// One request at a time: <see cref="DisposeAsync"/> lets a request in flight finish first, so a
@@ -25,6 +25,7 @@ public sealed record FirmwareBulbConfig(string Name, string Id, string Address, 
 public sealed class FirmwareDriver : IBulbDriver, ILampIdentity, IDisposable, IAsyncDisposable
 {
     const string StatePath = "/api/state";
+    const int MaxReplyBytes = 64 * 1024;   // a lamp's replies are a few hundred bytes
     static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
 
     readonly FirmwareBulbConfig _config;
@@ -48,21 +49,27 @@ public sealed class FirmwareDriver : IBulbDriver, ILampIdentity, IDisposable, IA
         _key = Convert.FromHexString(config.Key);
         if (_key.Length != FirmwareProtocol.KeySize)
             throw new ArgumentException($"{config.Name}: the key must be {FirmwareProtocol.KeySize} bytes (64 hex digits).", nameof(config));
-        _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        // Lamps are on the local network: never through a proxy the environment names.
+        _http = handler is null
+            ? new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            : new HttpClient(handler, disposeHandler: false);
         _http.BaseAddress = new Uri($"http://{config.Address}");
         _http.Timeout = Timeout;
+        _http.MaxResponseContentBufferSize = MaxReplyBytes;
     }
 
     public string DriverName => "loomyn";
 
     public BulbCapabilities Capabilities { get; } = new(FirmwareProtocol.MinK, FirmwareProtocol.MaxK, Color: true);
 
-    /// <summary>At shutdown: whatever is in flight is being cancelled anyway.</summary>
+    /// <summary>
+    /// At shutdown: whatever is in flight is canceled. The gate stays undisposed, so a request
+    /// still finishing can release it.
+    /// </summary>
     public void Dispose()
     {
         _closed = true;
         _http.Dispose();
-        _gate.Dispose();
     }
 
     /// <summary>
@@ -143,12 +150,24 @@ public sealed class FirmwareDriver : IBulbDriver, ILampIdentity, IDisposable, IA
             var body = FirmwareProtocol.CommandBody(command);
             if (body is null) return _last = await ReadStateAsync(ct);
             var started = Stopwatch.GetTimestamp();
-            var state = await SignedPostAsync(StatePath, body, ct);
-            if (_log.IsEnabled(LogLevel.Information))
-                _log.CommandApplied(_config.Name, body, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-            return _last = state;
+            var (status, text) = await SendSignedAsync(StatePath, body, ct);
+            if ((int)status is >= 200 and < 300)
+            {
+                var state = FirmwareProtocol.ParseState(text, _time.GetUtcNow());
+                if (_log.IsEnabled(LogLevel.Information))
+                    _log.CommandApplied(_config.Name, body, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                return _last = state;
+            }
+
+            // It answered but refused (a bad signature after a fresh session, or a bad command):
+            // say so, with the light as it is now.
+            var reason = ErrorText(text);
+            _log.CommandRefused(_config.Name, (int)status, reason);
+            _last = await ReadStateAsync(ct);
+            throw new BulbRefusedException(
+                reason.Length > 0 ? $"Refused the command ({(int)status}: {reason})." : $"Refused the command ({(int)status}).", _last);
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested && (IsTransport(ex) || ex is LampRefusedException))
+        catch (Exception ex) when (!ct.IsCancellationRequested && IsTransport(ex))
         {
             _log.CommandFailed(_config.Name, ex);
             return _last = BulbState.Offline(_last);
@@ -160,13 +179,6 @@ public sealed class FirmwareDriver : IBulbDriver, ILampIdentity, IDisposable, IA
     {
         var json = await _http.GetStringAsync(StatePath, ct);
         return FirmwareProtocol.ParseState(json, _time.GetUtcNow());
-    }
-
-    async Task<BulbState> SignedPostAsync(string path, string body, CancellationToken ct)
-    {
-        var (status, text) = await SendSignedAsync(path, body, ct);
-        if ((int)status is >= 200 and < 300) return FirmwareProtocol.ParseState(text, _time.GetUtcNow());
-        throw new LampRefusedException($"{_config.Name} refused the command: {(int)status} {ErrorText(text)}");
     }
 
     /// <summary>A signed POST; once more with a fresh session if the lamp refuses the signature (it restarted).</summary>
@@ -224,6 +236,3 @@ public sealed class FirmwareDriver : IBulbDriver, ILampIdentity, IDisposable, IA
         ex is HttpRequestException or TaskCanceledException or TimeoutException or JsonException or FormatException
             or KeyNotFoundException or InvalidOperationException;
 }
-
-/// <summary>The lamp answered but refused (bad signature after a fresh session, or a bad command).</summary>
-public sealed class LampRefusedException(string message) : Exception(message);

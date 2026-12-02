@@ -74,7 +74,7 @@ public static partial class DeviceEdits
     {
         ArgumentNullException.ThrowIfNull(list);
         if (list.Find(id) is not { } device) return new DeviceMissing(id);
-        if (device.Address == address) return new DevicesChanged(list, device, device, $"{device} stays where it is");
+        if (SameText(device.Address, address)) return new DevicesChanged(list, device, device, $"{device} stays where it is");
         if (list.Devices.FirstOrDefault(d => !ReferenceEquals(d, device) && SameText(d.Address, address)) is { } other)
             return new DeviceRefused("address", $"Device {other.Id} is at {other.Address}.");
         var moved = device with { Address = address };
@@ -181,6 +181,7 @@ public static partial class DeviceEdits
         for (var i = 0; i < list.Devices.Count; i++)
         {
             var d = list.Devices[i];
+            if (d is null) { problems.Add($"device {i.ToString(CultureInfo.InvariantCulture)} is empty"); continue; }
             var at = $"device {i.ToString(CultureInfo.InvariantCulture)} ({d.Id})";
             if (string.IsNullOrWhiteSpace(d.Id)) problems.Add($"device {i.ToString(CultureInfo.InvariantCulture)} has no id");
             else if (!ids.Add(d.Id)) problems.Add($"{at}: the id is listed twice");

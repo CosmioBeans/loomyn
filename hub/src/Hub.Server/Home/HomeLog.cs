@@ -28,9 +28,9 @@ internal static partial class HomeLog
     [LoggerMessage(EventId = 4010, Level = LogLevel.Information, Message = "Home layout r{Revision}: {Change}")]
     public static partial void LayoutChanged(this ILogger logger, long revision, string change);
 
+    [LoggerMessage(EventId = 4020, Level = LogLevel.Information, Message = "Scene {Scene} applied: {Answered} of {Total} lamps took it")]
+    public static partial void SceneApplied(this ILogger logger, string scene, int answered, int total);
+
     [LoggerMessage(EventId = 4021, Level = LogLevel.Information, Message = "Lamp {Lamp} blinked to identify")]
     public static partial void LampIdentified(this ILogger logger, string lamp);
-
-    [LoggerMessage(EventId = 4020, Level = LogLevel.Information, Message = "Scene {Scene} applied: {Answered} of {Total} lamps answered")]
-    public static partial void SceneApplied(this ILogger logger, string scene, int answered, int total);
 }

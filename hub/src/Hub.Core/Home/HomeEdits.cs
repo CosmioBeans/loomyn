@@ -52,20 +52,11 @@ public static class HomeEdits
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (gone.Count == 0) return new Edited(layout, $"device {deviceId} had no lamp", "");
 
-        var scenes = new List<Scene>();
-        var scenesGone = 0;
-        foreach (var s in layout.Scenes)
-        {
-            var kept = s.Lights.Where(l => !gone.Contains(l.LampId)).ToList();
-            if (kept.Count == s.Lights.Count) scenes.Add(s);
-            else if (kept.Count == 0) scenesGone++;
-            else scenes.Add(s with { Lights = kept });
-        }
         var next = layout with
         {
             Lamps = [.. layout.Lamps.Where(l => !gone.Contains(l.Id))],
             Zones = [.. layout.Zones.Select(z => z.LampIds.Any(gone.Contains) ? z with { LampIds = [.. z.LampIds.Where(id => !gone.Contains(id))] } : z)],
-            Scenes = scenes,
+            Scenes = DropLights(layout.Scenes, (_, l) => gone.Contains(l.LampId), out var scenesGone),
         };
         return new Edited(next,
             $"removed lamp {string.Join(", ", gone)} with device {deviceId} ({Count(scenesGone, "empty scene")} deleted)",
@@ -102,6 +93,11 @@ public static class HomeEdits
                 continue;
             }
             var kept = s.Lights.Where(l => lampIds.Contains(l.LampId)).ToList();
+            if (kept.Count == 0)
+            {
+                notes.Add($"scene {s.Id} had no lamps left; deleted");
+                continue;
+            }
             if (kept.Count != s.Lights.Count) notes.Add($"scene {s.Id} lost {s.Lights.Count - kept.Count} missing lamps");
             scenes.Add(kept.Count == s.Lights.Count ? s : s with { Lights = kept });
         }
@@ -125,6 +121,7 @@ public static class HomeEdits
         if (layout.Room(id) is not { } room) return new Missing("room", id);
         if (CheckName(name, layout.Rooms.Where(r => r != room).Select(r => r.Name)) is { } invalid) return invalid;
         var clean = name!.Trim();
+        if (clean == room.Name) return new Edited(layout, $"room {room.Id} keeps its name", room.Id);
         return new Edited(
             layout with { Rooms = Replace(layout.Rooms, room, room with { Name = clean }) },
             $"renamed room {room.Id} to \"{clean}\"", room.Id);
@@ -150,6 +147,7 @@ public static class HomeEdits
     {
         if (Reorder(layout.Rooms, r => r.Id, ids) is not { } ordered)
             return Invalid.Field("ids", "List every room id exactly once.");
+        if (ordered.SequenceEqual(layout.Rooms)) return new Edited(layout, "rooms already in that order", "");
         return new Edited(layout with { Rooms = ordered }, "reordered rooms", "");
     }
 
@@ -160,12 +158,16 @@ public static class HomeEdits
         if (layout.Lamp(id) is not { } lamp) return new Missing("lamp", id);
         if (CheckName(name, layout.Lamps.Where(l => l != lamp).Select(l => l.Name)) is { } invalid) return invalid;
         var clean = name!.Trim();
+        if (clean == lamp.Name) return new Edited(layout, $"lamp {lamp.Id} keeps its name", lamp.Id);
         return new Edited(
             layout with { Lamps = Replace(layout.Lamps, lamp, lamp with { Name = clean }) },
             $"renamed lamp {lamp.Id} to \"{clean}\"", lamp.Id);
     }
 
-    /// <summary>Moves a lamp to a room, or out of any room (null). It leaves its old room's scenes.</summary>
+    /// <summary>
+    /// Moves a lamp to a room, or out of any room (null). It leaves its old room's scenes; a scene
+    /// left with no lamps is deleted.
+    /// </summary>
     public static EditResult MoveLamp(HomeLayout layout, string id, string? roomId)
     {
         if (layout.Lamp(id) is not { } lamp) return new Missing("lamp", id);
@@ -179,19 +181,20 @@ public static class HomeEdits
         if ((from is null && to is null) || (from is not null && to is not null && HomeLayout.SameId(from, to)))
             return new Edited(layout, $"lamp {lamp.Id} stays where it is", lamp.Id);
 
-        var scenes = layout.Scenes.Select(s =>
-            s.RoomId is not null && from is not null && HomeLayout.SameId(s.RoomId, from)
-                ? s with { Lights = [.. s.Lights.Where(l => !HomeLayout.SameId(l.LampId, lamp.Id))] }
-                : s).ToList();
+        var scenes = DropLights(layout.Scenes,
+            (s, l) => s.RoomId is not null && from is not null && HomeLayout.SameId(s.RoomId, from) && HomeLayout.SameId(l.LampId, lamp.Id),
+            out var scenesGone);
+        var note = scenesGone == 0 ? "" : $" ({Count(scenesGone, "empty scene")} deleted)";
         return new Edited(
             layout with { Lamps = Replace(layout.Lamps, lamp, lamp with { RoomId = to }), Scenes = scenes },
-            $"moved lamp {lamp.Id} from {from ?? "no room"} to {to ?? "no room"}", lamp.Id);
+            $"moved lamp {lamp.Id} from {from ?? "no room"} to {to ?? "no room"}{note}", lamp.Id);
     }
 
     public static EditResult OrderLamps(HomeLayout layout, IReadOnlyList<string>? ids)
     {
         if (Reorder(layout.Lamps, l => l.Id, ids) is not { } ordered)
             return Invalid.Field("ids", "List every lamp id exactly once.");
+        if (ordered.SequenceEqual(layout.Lamps)) return new Edited(layout, "lamps already in that order", "");
         return new Edited(layout with { Lamps = ordered }, "reordered lamps", "");
     }
 
@@ -221,6 +224,8 @@ public static class HomeEdits
             if (CheckLamps(layout, lampIds) is { } badLamps) return badLamps;
             next = next with { LampIds = CanonicalLamps(layout, lampIds) };
         }
+        if (next.Name == zone.Name && next.LampIds.SequenceEqual(zone.LampIds, StringComparer.Ordinal))
+            return new Edited(layout, $"zone {zone.Id} is as it was", zone.Id);
         return new Edited(layout with { Zones = Replace(layout.Zones, zone, next) },
             $"updated zone {zone.Id} (\"{next.Name}\", {Count(next.LampIds.Count, "lamp")})", zone.Id);
     }
@@ -263,6 +268,8 @@ public static class HomeEdits
             if (CheckLights(layout, scene.RoomId, lights, out var clean) is { } badLights) return badLights;
             next = next with { Lights = clean };
         }
+        if (next.Name == scene.Name && next.Lights.SequenceEqual(scene.Lights))
+            return new Edited(layout, $"scene {scene.Id} is as it was", scene.Id);
         return new Edited(layout with { Scenes = Replace(layout.Scenes, scene, next) },
             $"updated scene {scene.Id} (\"{next.Name}\", {Count(next.Lights.Count, "lamp")})", scene.Id);
     }
@@ -287,6 +294,35 @@ public static class HomeEdits
     }
 
     // ---------------------------------------------------------------- checks
+
+    /// <summary>
+    /// What's wrong with a layout read from a file that <see cref="Repair"/> can't fix: empty entries
+    /// and ids listed twice. Empty when it's sound.
+    /// </summary>
+    public static IReadOnlyList<string> Problems(HomeLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        var problems = new List<string>();
+        CheckEntries("room", layout.Rooms, r => r.Id);
+        CheckEntries("lamp", layout.Lamps, l => l.Id);
+        CheckEntries("zone", layout.Zones, z => z.Id);
+        CheckEntries("scene", layout.Scenes, s => s.Id);
+        foreach (var zone in layout.Zones.Where(z => z is not null && z.LampIds.Any(id => id is null)))
+            problems.Add($"zone {zone.Id} has an empty lamp id");
+        foreach (var scene in layout.Scenes.Where(s => s is not null && s.Lights.Any(l => l is null)))
+            problems.Add($"scene {scene.Id} has an empty light");
+        return problems;
+
+        void CheckEntries<T>(string kind, IReadOnlyList<T> items, Func<T, string> id)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+            {
+                if (item is null) problems.Add($"a {kind} entry is empty");
+                else if (!seen.Add(id(item))) problems.Add($"{kind} {id(item)} is listed twice");
+            }
+        }
+    }
 
     private static Invalid? CheckName(string? raw, IEnumerable<string> others)
     {
@@ -375,14 +411,31 @@ public static class HomeEdits
     private static bool SameScope(string? a, string? b) =>
         a is null ? b is null : b is not null && HomeLayout.SameId(a, b);
 
+    // Takes the lights <paramref name="drop"/> picks out of the scenes; a scene left with none is deleted.
+    private static List<Scene> DropLights(IReadOnlyList<Scene> scenes, Func<Scene, SceneLight, bool> drop, out int scenesGone)
+    {
+        var result = new List<Scene>(scenes.Count);
+        scenesGone = 0;
+        foreach (var s in scenes)
+        {
+            var kept = s.Lights.Where(l => !drop(s, l)).ToList();
+            if (kept.Count == s.Lights.Count) result.Add(s);
+            else if (kept.Count == 0) scenesGone++;
+            else result.Add(s with { Lights = kept });
+        }
+        return result;
+    }
+
     private static string UniqueName(string name, IEnumerable<string> taken)
     {
         var used = taken.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var stem = (Ids.CleanName(name).Name ?? "Lamp");
+        var stem = Ids.CleanName(name).Name ?? "Lamp";
         if (!used.Contains(stem)) return stem;
         for (var n = 2; ; n++)
         {
-            var candidate = $"{stem} {n.ToString(CultureInfo.InvariantCulture)}";
+            // The name gives up its end to the number, so it stays within the length limit.
+            var suffix = $" {n.ToString(CultureInfo.InvariantCulture)}";
+            var candidate = stem[..Math.Min(stem.Length, Ids.MaxNameLength - suffix.Length)].TrimEnd() + suffix;
             if (!used.Contains(candidate)) return candidate;
         }
     }
