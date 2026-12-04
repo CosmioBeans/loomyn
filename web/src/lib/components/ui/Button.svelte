@@ -1,6 +1,6 @@
 <!--
-  Button. "quiet": a filled surface, the default; one level above
-  whatever it sits on (room-2 on the page, room-3 inside overlays, via --button-fill).
+  Button. "quiet": a filled control surface, the default; it reads as a control on the page and on
+  raised surfaces alike.
   "plain": text only, for low-emphasis actions next to other controls.
   "danger": a quiet button in the fault color, for confirming something destructive.
 -->
@@ -26,17 +26,17 @@
     align-items: center;
     justify-content: center;
     gap: var(--s-2);
-    min-height: var(--target-min);
+    min-height: var(--target);
     padding: 0 var(--s-4);
     border: 0;
-    border-radius: var(--r-tile);
+    border-radius: var(--r-control);
     font-size: var(--text-label);
     font-weight: 560;
     cursor: pointer;
     transition:
-      background-color var(--dur-ui) var(--ease-out),
-      color var(--dur-ui) var(--ease-out),
-      transform var(--dur-micro) var(--ease-out);
+      background-color var(--dur-state) var(--ease-out),
+      color var(--dur-state) var(--ease-out),
+      transform var(--dur-press) var(--ease-out);
   }
   .button:active:not(:disabled) {
     transform: scale(0.97);
@@ -48,7 +48,7 @@
 
   .quiet,
   .danger {
-    background: var(--button-fill, var(--room-2));
+    background: var(--control);
     color: var(--ink-1);
   }
   .danger {
@@ -61,7 +61,7 @@
   @media (hover: hover) and (pointer: fine) {
     .quiet:hover:not(:disabled),
     .danger:hover:not(:disabled) {
-      background: var(--button-fill-hover, var(--room-3));
+      background: var(--control-hover);
     }
     .plain:hover:not(:disabled) {
       color: var(--ink-1);

@@ -46,11 +46,11 @@
     display: grid;
     gap: var(--s-2);
     min-width: 7rem;
-    min-height: var(--target-min);
+    min-height: var(--target);
     padding: var(--s-2) var(--s-3) var(--s-3);
     border: 0;
-    border-radius: var(--r-tile);
-    background: var(--room-1);
+    border-radius: var(--r-control);
+    background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--ink-2);
     font-size: var(--text-label);
@@ -58,10 +58,10 @@
     text-align: left;
     cursor: pointer;
     transition:
-      background-color var(--dur-ui) var(--ease-out),
-      color var(--dur-ui) var(--ease-out),
-      box-shadow var(--dur-ui) var(--ease-out),
-      transform var(--dur-micro) var(--ease-out);
+      background-color var(--dur-state) var(--ease-out),
+      color var(--dur-state) var(--ease-out),
+      box-shadow var(--dur-state) var(--ease-out),
+      transform var(--dur-press) var(--ease-out);
   }
   .scene:active {
     transform: scale(0.97);
@@ -73,7 +73,7 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .scene:hover {
-      background: var(--room-2);
+      background: var(--raised);
       color: var(--ink-1);
     }
   }

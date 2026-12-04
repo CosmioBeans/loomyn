@@ -101,8 +101,8 @@
     column-gap: var(--s-3);
     row-gap: var(--s-4);
     padding: var(--s-4);
-    border-radius: var(--r-tile);
-    background: var(--room-1);
+    border-radius: var(--r-control);
+    background: var(--surface);
     overflow: hidden;
     /* Off: the light decays slowly, like a filament cooling. */
     transition:
@@ -129,7 +129,7 @@
     grid-area: glyph;
     display: flex;
     color: var(--ink-3);
-    transition: color var(--dur-ui) var(--ease-out);
+    transition: color var(--dur-state) var(--ease-out);
   }
   .on .glyph {
     color: var(--lamp-ink);
@@ -144,7 +144,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-1);
-    min-height: var(--target-min);
+    min-height: var(--target);
     margin: calc(var(--s-2) * -1) 0;
     padding: 0;
     border: 0;
@@ -159,8 +159,8 @@
     display: flex;
     color: var(--ink-3);
     transition:
-      transform var(--dur-ui) var(--ease-out),
-      color var(--dur-ui) var(--ease-out);
+      transform var(--dur-state) var(--ease-out),
+      color var(--dur-state) var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
     .open:hover .chevron {
@@ -206,8 +206,8 @@
     line-height: 0.78;
     letter-spacing: -0.02em;
     transition:
-      font-variation-settings var(--dur-ui) var(--ease-out),
-      color var(--dur-ui) var(--ease-out);
+      font-variation-settings var(--dur-state) var(--ease-out),
+      color var(--dur-state) var(--ease-out);
   }
   /* Units in regular type: only the value itself is dot-matrix. */
   .level small {
@@ -220,7 +220,7 @@
     opacity: 0.7;
   }
   .on .level {
-    color: var(--lamp-ink);
+    color: var(--ink-1);
   }
 
   .fader {

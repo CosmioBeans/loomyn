@@ -32,16 +32,16 @@
     display: inline-grid;
     place-items: center;
     flex: none;
-    width: var(--target-min);
-    height: var(--target-min);
+    width: var(--target);
+    height: var(--target);
     padding: 0;
     border: 0;
-    border-radius: var(--r-tile);
+    border-radius: var(--r-control);
     cursor: pointer;
     transition:
-      background-color var(--dur-ui) var(--ease-out),
-      color var(--dur-ui) var(--ease-out),
-      transform var(--dur-micro) var(--ease-out);
+      background-color var(--dur-state) var(--ease-out),
+      color var(--dur-state) var(--ease-out),
+      transform var(--dur-press) var(--ease-out);
   }
   .icon-button:active:not(:disabled) {
     transform: scale(0.94);
@@ -55,7 +55,7 @@
     color: var(--ink-2);
   }
   .quiet {
-    background: var(--room-2);
+    background: var(--control);
     color: var(--ink-1);
   }
   .icon-button[data-state='open'] {

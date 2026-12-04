@@ -68,7 +68,7 @@
     border: 0;
     border-radius: var(--r-indicator);
     cursor: pointer;
-    transition: transform var(--dur-micro) var(--ease-out);
+    transition: transform var(--dur-press) var(--ease-out);
   }
   /* 44px touch area around the 32px swatch, without changing the layout. */
   .swatch::before {
@@ -81,7 +81,7 @@
   }
   .swatch[aria-pressed='true'] {
     box-shadow:
-      0 0 0 2px var(--room-0),
+      0 0 0 2px var(--room),
       0 0 0 4px var(--ink-1);
   }
   .swatch:disabled {

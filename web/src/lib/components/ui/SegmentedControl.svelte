@@ -65,9 +65,9 @@
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
     padding: 3px;
-    border-radius: var(--r-tile);
-    background: var(--room-0);
-    box-shadow: inset 0 0 0 1px var(--line);
+    border-radius: var(--r-control);
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px var(--edge);
   }
   .thumb {
     position: absolute;
@@ -76,9 +76,9 @@
     left: 3px;
     width: calc((100% - 6px) / var(--n));
     border-radius: 4px;
-    background: var(--room-3);
+    background: var(--control);
     transform: translateX(calc(var(--i) * 100%));
-    transition: transform var(--dur-ui) var(--ease-out);
+    transition: transform var(--dur-move) var(--ease-out);
   }
   .option {
     position: relative;
@@ -93,7 +93,7 @@
     font-weight: 560;
     white-space: nowrap;
     cursor: pointer;
-    transition: color var(--dur-ui) var(--ease-out);
+    transition: color var(--dur-state) var(--ease-out);
   }
   .option[data-state='checked'] {
     color: var(--ink-1);

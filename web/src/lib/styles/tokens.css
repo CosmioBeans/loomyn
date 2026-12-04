@@ -1,24 +1,37 @@
 /* ==========================================================================
-   Loomyn design tokens: the single source for color, type,
-   space, shape and motion.
+   Loomyn design tokens: the single source for color, type, space, shape and
+   motion. Two tiers: a gray ramp, which components never use directly, and
+   roles, which they do. A new tone changes the ramp only.
    ========================================================================== */
 
-/* ---- Typefaces (SIL Open Font License; see fonts/OFL-*.txt) ---- */
+/* ---- Typefaces (SIL Open Font License; see fonts/OFL-*.txt). Doto is cut down to the characters
+   live values use: digits, % K, the dashes, a space, and "off". ---- */
 @font-face {
   font-family: 'Mona Sans';
-  src: url('/fonts/mona-sans-variable.ttf') format('truetype');
+  src: url('/fonts/mona-sans-variable.woff2') format('woff2');
   font-weight: 200 900;
   font-stretch: 75% 125%;
   font-display: swap;
 }
 @font-face {
   font-family: 'Doto';
-  src: url('/fonts/doto-variable.ttf') format('truetype');
+  src: url('/fonts/doto-values.woff2') format('woff2');
   font-weight: 100 900;
-  font-display: swap;
+  font-display: fallback;
+}
+/* Arial resized to Mona Sans's average letter width and line metrics, so text barely moves when
+   Mona Sans arrives. */
+@font-face {
+  font-family: 'Mona Sans fallback';
+  src:
+    local('Arial'), local('ArialMT'), local('Helvetica Neue'), local('Helvetica'), local('Roboto');
+  size-adjust: 105.18%; /* average letter width at weight 420, by English letter frequency */
+  ascent-override: 103.63%;
+  descent-override: 30.42%;
+  line-gap-override: 0%;
 }
 
-/* Animatable light properties: registered so color and level interpolate. */
+/* Animatable light: registered so color, level and dot weight interpolate (bloom and decay). */
 @property --lamp {
   syntax: '<color>';
   inherits: true;
@@ -29,34 +42,83 @@
   inherits: true;
   initial-value: 0;
 }
+@property --dot-wght {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 100;
+}
 
 :root {
   color-scheme: dark;
 
-  /* ---- The room: neutral surfaces, lighter = higher. No fixed accent. ---- */
-  --room-0: oklch(0.135 0.004 285); /* page: the dark room            */
-  --room-1: oklch(0.172 0.005 285); /* tiles, rows                     */
-  --room-2: oklch(0.21 0.006 285); /* raised: sheets, popovers        */
-  --room-3: oklch(0.25 0.006 285); /* wells: fader and switch tracks  */
-  --room-4: oklch(0.29 0.006 285); /* controls on raised surfaces     */
-  --line: oklch(0.27 0.006 285); /* hairline, about +0.1 L over room-1 */
-  --wash: oklch(0.93 0.004 285 / 0.07); /* hover on any surface: ink laid thinly over it */
+  /* ---- Tier 1: the gray ramp, "Night": true grays (chroma 0). Surfaces step about 0.035 in OKLCH
+     lightness. Ink is set by APCA (Lc 90 / 60 / 45 on the page), since WCAG 2 overstates
+     light-on-dark contrast; tokens.test.ts checks both. 1-7 surfaces and lines, 8-12 edge and ink. */
+  --gray-1: oklch(0.115 0 0); /* deepest: wells, tracks, inputs  */
+  --gray-2: oklch(0.15 0 0); /* the room: the page               */
+  --gray-3: oklch(0.198 0 0); /* surface: rows, strips, the rail */
+  --gray-4: oklch(0.232 0 0); /* raised: sheets, pane, dialogs   */
+  --gray-5: oklch(0.268 0 0); /* controls: quiet buttons, thumbs */
+  --gray-6: oklch(0.29 0 0); /* hairlines                        */
+  --gray-7: oklch(0.31 0 0); /* controls hovered or on raised   */
+  --gray-8: oklch(0.56 0 0); /* edge: control boundaries, 3:1+   */
+  --gray-9: oklch(0.585 0 0); /* ink off: disabled, placeholders */
+  --gray-10: oklch(0.675 0 0); /* ink 3: units, hints, glyphs    */
+  --gray-11: oklch(0.8 0 0); /* ink 2: secondary text            */
+  --gray-12: oklch(0.93 0 0); /* ink 1: text, primary button    */
 
-  /* ---- Ink: never pure white (halation). Contrast on room-0 in comments. ---- */
-  --ink-1: oklch(0.93 0.004 285); /* primary text      ~15:1 */
-  --ink-2: oklch(0.72 0.008 285); /* secondary text    ~7:1  */
-  --ink-3: oklch(0.56 0.008 285); /* hints, large only ~3.8:1 */
-  --fault: oklch(0.68 0.15 28); /* offline / error: the only fixed hue */
+  /* ---- Tier 2: roles. Components use only these. ---- */
+  --room: var(--gray-2); /* the page                                         */
+  --well: var(--gray-1); /* recessed: fader wells, inputs, progress tracks    */
+  --surface: var(--gray-3); /* rows, strips, the rail, settings groups       */
+  --raised: var(--gray-4); /* above the page: sheets, the pane, dialogs, menus, toasts */
+  --control: var(--gray-5); /* quiet buttons, the segmented thumb           */
+  --control-hover: var(--gray-7); /* the same hovered; controls on raised surfaces */
+  --line: var(--gray-6); /* hairlines, only where structure needs one (decorative) */
+  --edge: var(--gray-8); /* a boundary that alone identifies a control: 3:1 or more */
+  --ink-1: var(--gray-12); /* text, values, the focus ring                  */
+  --ink-2: var(--gray-11); /* secondary text that people read               */
+  --ink-3: var(--gray-10); /* units, hints, glyphs, captions; never a sentence */
+  --ink-off: var(--gray-9); /* disabled text and controls                   */
+  --wash: oklch(0.93 0 0 / 0.07); /* hover on any surface                   */
+  --press: oklch(0.93 0 0 / 0.12); /* pressed                               */
+  --selection: oklch(0.93 0 0 / 0.24); /* selected text                     */
+  --scrim: oklch(0.05 0 0 / 0.62); /* behind sheets and dialogs              */
+
+  /* The one bright action per screen (sign in, update, add): ink as a fill. */
+  --primary: var(--ink-1);
+  --on-primary: var(--gray-2);
+  --primary-hover: oklch(0.98 0 0);
+
+  /* The only fixed hue: not answering, failed, errors. Always with words. */
+  --fault: oklch(0.7 0.16 27);
+  --fault-wash: oklch(0.7 0.16 27 / 0.12);
 
   /* ---- Type ---- */
-  --font-ui: 'Mona Sans', system-ui, sans-serif;
+  --font-ui: 'Mona Sans', 'Mona Sans fallback', sans-serif;
   --font-dot: 'Doto', ui-monospace, monospace;
 
-  --text-caption: 0.75rem; /* 12 */
-  --text-label: 0.875rem; /* 14 */
-  --text-body: 1rem; /* 16 */
-  --text-title: 1.5625rem; /* 25 */
-  --text-display: clamp(2.5rem, 1.8rem + 3vw, 4.5rem); /* 40-72, live values */
+  --text-caption: 0.75rem; /* 12/16  500  metadata that isn't essential */
+  --text-label: 0.875rem; /* 14/20  560  controls, lists, field labels    */
+  --text-body: 1rem; /* 16/24  420  copy and inputs (never smaller)       */
+  --text-name: 1.0625rem; /* 17/22  620  a lamp's name in a row          */
+  --text-title: 1.375rem; /* 22/28  650  rooms, sheet and pane titles     */
+  --text-headline: 1.75rem; /* 28/32  680, width 110  page titles on phones */
+  --text-display: clamp(
+    2.25rem,
+    1.5rem + 2.2vw,
+    3.25rem
+  ); /* 36-52  720, width 116  desktop titles */
+
+  --value-s: 2.125rem; /* 34  Doto in rows and strips (weight 440 or more) */
+  --value-m: 4rem; /* 64  Doto: the house on phones, the detail's level  */
+  --value-l: clamp(4.5rem, 3.6rem + 3vw, 6.5rem); /* 72-104  the desktop house count */
+
+  --lh-tight: 1.08;
+  --lh-title: 1.25;
+  --lh-text: 1.5;
+  --track-display: -0.02em;
+  --track-title: -0.012em;
 
   /* ---- Space: 4pt base, 8pt rhythm ---- */
   --s-1: 4px;
@@ -67,51 +129,111 @@
   --s-6: 32px;
   --s-7: 48px;
   --s-8: 64px;
+  --s-9: 96px;
+
+  /* ---- Layout ---- */
+  --margin: 16px; /* the phone's edge; 24px from 30rem, 48px on desktop */
+  --gutter: 8px; /* between rows and strips */
+  --section: 32px; /* between rooms; 48px on desktop */
+  --rail: 16rem;
+  --pane: 26rem;
+  --subnav: 13rem;
+  --measure: 40rem; /* forms, settings, prose */
+  --content-max: 90rem;
+  --row: 76px; /* a lamp row on phones */
+  --target: 44px;
+  --target-kiosk: 56px;
+  --fader: 56px; /* the fader's thickness in the detail */
+  --strip: 6.5rem; /* a channel strip on desktop */
+  --strip-fader: 13.5rem;
 
   /* ---- Shape: radii by role, never one value everywhere ---- */
-  --r-indicator: 2px; /* swatches, markers, ticks */
-  --r-tile: 6px; /* tiles, wells, faders      */
-  --r-round: 999px; /* switches only             */
+  --r-indicator: 2px; /* swatches, markers, ticks, progress */
+  --r-control: 6px; /* rows, strips, wells, buttons, inputs */
+  --r-overlay: 12px; /* sheets (top corners), dialogs        */
+  --r-round: 999px; /* switches only                        */
 
-  /* ---- Elevation: lighter surfaces, shadows only on real overlays ---- */
-  --shadow-overlay: 0 24px 48px -16px oklch(0 0 0 / 0.65);
+  /* ---- Elevation: lighter surfaces; shadows only on real overlays ---- */
+  --shadow-overlay: 0 24px 56px -20px oklch(0 0 0 / 0.7), 0 2px 6px -2px oklch(0 0 0 / 0.5);
+  --shadow-sheet: 0 -16px 48px -16px oklch(0 0 0 / 0.7);
 
-  /* ---- Touch ---- */
-  --target-min: 44px;
-  --fader-thickness: 56px;
+  /* ---- Motion: a duration and a curve for each job ---- */
+  --dur-press: 90ms; /* press feedback, the switch knob                 */
+  --dur-state: 160ms; /* hover, color, text, a value's ink              */
+  --dur-move: 240ms; /* segments, popovers, the pane, a page or step change */
+  --dur-sheet: 420ms; /* a sheet or dialog arriving (on the spring)     */
+  --dur-sheet-exit: 220ms; /* and leaving                               */
+  --dur-bloom: 280ms; /* a lamp switching on                            */
+  --dur-decay: 520ms; /* a lamp switching off: the filament afterglow   */
+  --dur-progress: 600ms; /* a progress bar easing to its next value    */
+  --stagger: 30ms; /* lamps lighting in order on first load             */
 
-  /* ---- Motion ---- */
-  --dur-micro: 110ms; /* toggles, presses         */
-  --dur-ui: 200ms; /* segment moves, small UI  */
-  --dur-bloom: 280ms; /* a lamp switching on      */
-  --dur-decay: 520ms; /* a lamp fading off: the filament afterglow */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
-  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
-  --ease-decay: cubic-bezier(0.12, 0.6, 0.2, 1);
-  --stagger: 40ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* state changes                    */
+  --ease-move: cubic-bezier(0.2, 0, 0, 1); /* movement on screen                  */
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1); /* arriving                      */
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15); /* leaving                        */
+  --ease-decay: cubic-bezier(0.12, 0.6, 0.2, 1); /* a filament cooling            */
+  /* A damped spring (damping 0.86, response 0.38 s, settles in about 490 ms); sheets only. */
+  --ease-spring: linear(
+    0,
+    0.047,
+    0.155,
+    0.288,
+    0.423,
+    0.548,
+    0.657,
+    0.747,
+    0.819,
+    0.875,
+    0.917,
+    0.948,
+    0.969,
+    0.984,
+    0.994,
+    0.999,
+    1.003,
+    1.004,
+    1.005,
+    1.005,
+    1.004,
+    1.004,
+    1.003,
+    1.002,
+    1
+  );
 }
 
 /* ---- Lamp light ----
    Give any element that shows a lamp's light the class "lit", and set --lamp (a color) and
-   --level (0-1) on it. The derived colors must be declared on that element itself: a custom
-   property that uses var() is resolved where it is declared, so declaring these on :root would
-   freeze them to :root's --lamp. Text keeps a fixed lightness so contrast holds for any hue;
-   fills keep the lamp's own color, its lightness held in a band so blue doesn't vanish and green
-   doesn't glare. (The chroma caps are high enough that red reads as red next to a real lamp.) */
+   --level (0-1, perceived brightness) on it. The derived colors are declared on that element
+   itself: a custom property that uses var() is resolved where it is declared, so declaring these on
+   :root would freeze them to :root's --lamp. A lamp's color appears only where its light falls (the
+   glow, a fader's fill, its glyph), never on text, values, switches or buttons. */
 :where(.lit) {
-  --lamp-ink: oklch(from var(--lamp) 0.84 min(c, 0.14) h); /* text, numerals        */
-  --lamp-fill: oklch(from var(--lamp) clamp(0.62, l, 0.78) min(c, 0.22) h); /* fills, on-switch */
-  --lamp-pool: oklch(from var(--lamp) l min(c, 0.22) h); /* the light itself      */
+  --lamp-ink: oklch(from var(--lamp) 0.86 min(c, 0.13) h); /* the lit glyph           */
+  --lamp-fill: oklch(from var(--lamp) clamp(0.64, l, 0.8) min(c, 0.2) h); /* fills    */
+  --lamp-pool: oklch(from var(--lamp) l min(c, 0.2) h); /* the light itself         */
 }
 
-/* Reduced motion: keep color and light changes, drop movement, shorten everything. */
+/* ---- Reduced motion: movement goes; light and color changes stay, shorter. The in-app Motion
+   setting sets data-motion on the root ("full" or "reduced"), which wins over the system's. ---- */
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --dur-micro: 1ms;
-    --dur-ui: 1ms;
+  :root:not([data-motion='full']) {
+    --dur-press: 1ms;
+    --dur-move: 120ms;
+    --dur-sheet: 160ms;
+    --dur-sheet-exit: 120ms;
     --dur-bloom: 160ms;
-    --dur-decay: 200ms;
+    --dur-decay: 220ms;
     --stagger: 0ms;
   }
+}
+:root[data-motion='reduced'] {
+  --dur-press: 1ms;
+  --dur-move: 120ms;
+  --dur-sheet: 160ms;
+  --dur-sheet-exit: 120ms;
+  --dur-bloom: 160ms;
+  --dur-decay: 220ms;
+  --stagger: 0ms;
 }

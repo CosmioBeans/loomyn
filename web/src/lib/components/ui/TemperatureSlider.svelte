@@ -120,7 +120,7 @@
     {#each placed as preset (preset.kelvin)}
       <button
         type="button"
-        class={['preset', 'num', preset.minor && 'minor']}
+        class={['preset', preset.minor && 'minor']}
         style:left="{(preset.at * 100).toFixed(2)}%"
         aria-pressed={kelvin === preset.kelvin}
         aria-label="{preset.kelvin} kelvin, {whiteName(preset.kelvin)}"
@@ -142,7 +142,7 @@
     position: relative;
     display: block;
     height: 44px;
-    border-radius: var(--r-tile);
+    border-radius: var(--r-control);
     cursor: ew-resize;
     touch-action: pan-y;
     user-select: none;
@@ -154,16 +154,16 @@
     width: 4px;
     border-radius: var(--r-indicator);
     background: var(--ink-1);
-    box-shadow: 0 0 0 2px var(--room-0);
+    box-shadow: 0 0 0 2px var(--room);
     outline: none;
-    transition: left var(--dur-ui) var(--ease-out);
+    transition: left var(--dur-state) var(--ease-out);
   }
   .cap[data-active] {
     transition: none;
   }
   .cap:focus-visible {
     box-shadow:
-      0 0 0 2px var(--room-0),
+      0 0 0 2px var(--room),
       0 0 0 4px var(--ink-1);
   }
 
@@ -180,11 +180,11 @@
     padding: 6px 4px 0;
     border: 0;
     background: none;
-    color: var(--ink-3);
+    color: var(--ink-2);
     font-size: var(--text-caption);
     transform: translateX(-50%);
     cursor: pointer;
-    transition: color var(--dur-ui) var(--ease-out);
+    transition: color var(--dur-state) var(--ease-out);
   }
   .preset::before {
     content: '';

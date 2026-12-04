@@ -6,12 +6,12 @@
 <script module lang="ts">
   import { flip } from 'svelte/animate';
   import { crossfade, fade } from 'svelte/transition';
-  import { tokenMs } from '../ui';
+  import { movementMs, tokenMs } from '../ui';
 
   // Shared by every room, so a row leaving one room lands in the other.
   const [send, receive] = crossfade({
-    duration: () => tokenMs('--dur-ui', 200) * 1.4,
-    fallback: (node) => fade(node, { duration: tokenMs('--dur-ui', 200) })
+    duration: () => movementMs(),
+    fallback: (node) => fade(node, { duration: tokenMs('--dur-state', 160) })
   });
 </script>
 
@@ -78,7 +78,7 @@
     {#each group.lamps as lamp, i (lamp.id)}
       <li
         data-lamp={lamp.id}
-        animate:flip={{ duration: tokenMs('--dur-ui', 200) * 1.4 }}
+        animate:flip={{ duration: movementMs() }}
         in:receive={{ key: lamp.id }}
         out:send={{ key: lamp.id }}
       >
@@ -137,7 +137,7 @@
   }
   .empty {
     margin: 0;
-    color: var(--ink-3);
+    color: var(--ink-2);
     font-size: var(--text-label);
   }
 </style>

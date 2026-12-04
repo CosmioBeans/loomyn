@@ -11,7 +11,7 @@
   import { fade, fly } from 'svelte/transition';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
-  import { tokenMs } from './motion';
+  import { movementMs, reducedMotion, tokenMs } from './motion';
   import { toasts } from './toasts.svelte';
 
   // The timers run only while neither the pointer nor focus is on the toasts.
@@ -86,9 +86,13 @@
     {#each toasts.items as toast (toast.id)}
       <li
         class={['toast', toast.tone]}
-        animate:flip={{ duration: tokenMs('--dur-ui') }}
-        in:fly={{ y: 16, duration: tokenMs('--dur-bloom', 280), easing: quintOut }}
-        out:fade={{ duration: tokenMs('--dur-ui') * 0.75, easing: cubicIn }}
+        animate:flip={{ duration: movementMs() }}
+        in:fly={{
+          y: reducedMotion() ? 0 : 16,
+          duration: tokenMs('--dur-bloom', 280),
+          easing: quintOut
+        }}
+        out:fade={{ duration: tokenMs('--dur-state', 160), easing: cubicIn }}
       >
         <span
           class={['led', toast.lamp && 'lit']}
@@ -148,14 +152,12 @@
     width: min(26rem, 100%);
     min-height: 52px;
     padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
-    border-radius: var(--r-tile);
-    background: var(--room-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
     box-shadow:
       var(--shadow-overlay),
       inset 0 0 0 1px var(--line);
     pointer-events: auto;
-    --button-fill: var(--room-3);
-    --button-fill-hover: var(--room-4);
   }
 
   /* The indicator: an 8px square that glows with the light it reports. */

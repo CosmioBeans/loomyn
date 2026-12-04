@@ -23,7 +23,14 @@ export { default as Popover } from './Popover.svelte';
 export { desktop, narrow } from './media';
 
 // Motion: read a duration token as milliseconds (for Svelte transitions and timers)
-export { tokenMs } from './motion';
+export {
+  tokenMs,
+  movementMs,
+  motionSetting,
+  setMotionSetting,
+  reducedMotion,
+  type MotionSetting
+} from './motion';
 
 // Toasts
 export { default as Toaster } from './Toaster.svelte';

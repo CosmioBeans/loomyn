@@ -90,8 +90,8 @@
     gap: var(--s-3);
     min-height: 56px;
     padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
-    border-radius: var(--r-tile);
-    background: var(--room-1);
+    border-radius: var(--r-control);
+    background: var(--surface);
   }
   .led {
     grid-area: led;
@@ -100,8 +100,8 @@
     border-radius: var(--r-indicator);
     background: var(--ink-3);
     transition:
-      background-color var(--dur-ui) var(--ease-out),
-      box-shadow var(--dur-ui) var(--ease-out);
+      background-color var(--dur-state) var(--ease-out),
+      box-shadow var(--dur-state) var(--ease-out);
   }
   .on .led {
     background: var(--lamp-fill);

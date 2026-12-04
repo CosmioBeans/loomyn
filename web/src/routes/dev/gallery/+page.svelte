@@ -19,7 +19,10 @@
     TemperatureSlider,
     TextField,
     toasts,
+    motionSetting,
+    setMotionSetting,
     type DiscPin,
+    type MotionSetting,
     type MenuEntry,
     type SelectOption,
     type Swatch
@@ -184,6 +187,10 @@
     { id: 'remove', label: 'Remove lamp', danger: true, onSelect: () => (removeOpen = true) }
   ];
 
+  // The in-app Motion setting, here to try reduced motion without changing the system's.
+  let motion = $state<MotionSetting>(motionSetting());
+  $effect(() => setMotionSetting(motion));
+
   function startSleep(): void {
     sleepOpen = false;
     const label = sleepAfter === '60' ? '1 hour' : `${sleepAfter} minutes`;
@@ -210,6 +217,18 @@
     <p class="kicker">Development only · sample data · nothing here talks to the lamps</p>
     <h1>Component gallery</h1>
     <p class="thesis">Every Loomyn component in every state, before any screen uses it.</p>
+    <div class="labeled motion">
+      <span class="caption">Motion on this device</span>
+      <SegmentedControl
+        label="Motion"
+        bind:value={motion}
+        options={[
+          { value: 'system', label: 'System' },
+          { value: 'full', label: 'Full' },
+          { value: 'reduced', label: 'Reduced' }
+        ]}
+      />
+    </div>
   </header>
 
   <section class="part" aria-labelledby="g-lamp">
@@ -707,6 +726,9 @@
     gap: var(--s-2);
     justify-items: start;
   }
+  .motion {
+    margin-top: var(--s-5);
+  }
   .labeled.wide {
     justify-items: stretch;
     max-width: 36rem;
@@ -752,8 +774,8 @@
     gap: var(--s-2);
     min-width: 18rem;
     padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
-    border-radius: var(--r-tile);
-    background: var(--room-1);
+    border-radius: var(--r-control);
+    background: var(--surface);
     font-size: var(--text-label);
     font-weight: 560;
   }
@@ -768,7 +790,7 @@
   code {
     padding: 1px 4px;
     border-radius: var(--r-indicator);
-    background: var(--room-2);
+    background: var(--raised);
     color: var(--ink-1);
     font-size: 0.95em;
   }

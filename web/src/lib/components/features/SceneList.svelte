@@ -71,7 +71,7 @@
     gap: var(--s-4);
     min-height: 56px;
     padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
-    border-radius: var(--r-tile);
+    border-radius: var(--r-control);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .name {
@@ -86,7 +86,7 @@
   }
   .meta,
   .empty {
-    color: var(--ink-3);
+    color: var(--ink-2);
     font-size: var(--text-caption);
   }
   .empty {

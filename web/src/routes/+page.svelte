@@ -34,6 +34,8 @@
     desktop,
     Dialog,
     IconButton,
+    movementMs,
+    reducedMotion,
     tokenMs,
     type SelectOption
   } from '#lib/components/ui/index.js';
@@ -157,7 +159,7 @@
     const total = house.allLamps.length;
     if (started || total === 0) return;
     started = true;
-    const step = untrack(() => tokenMs('--stagger', 40));
+    const step = untrack(() => tokenMs('--stagger', 30));
     timers = Array.from({ length: total }, (_, i) =>
       setTimeout(() => (lit = i + 1), 160 + i * step)
     );
@@ -200,7 +202,7 @@
 
   const rooms = $derived(house.layout?.rooms ?? []);
   const roomOptions: SelectOption[] = $derived(rooms.map((r) => ({ value: r.id, label: r.name })));
-  const flipMs = (): number => tokenMs('--dur-ui', 200) * 1.4;
+  const flipMs = (): number => movementMs();
 
   function setEditing(on: boolean): void {
     if (on) closeDetail();
@@ -327,7 +329,7 @@
       document.querySelector<HTMLElement>(focusSelector)?.focus();
       return;
     }
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reducedMotion();
     document
       .getElementById(elementId ?? '')
       ?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
@@ -417,7 +419,7 @@
         <div
           class="edit-room"
           animate:flip={{ duration: flipMs() }}
-          out:fade={{ duration: tokenMs('--dur-ui', 200) * 0.75 }}
+          out:fade={{ duration: tokenMs('--dur-state', 160) }}
         >
           <RoomEditor
             {group}
@@ -594,7 +596,7 @@
     letter-spacing: -0.02em;
     transition:
       font-variation-settings var(--dur-bloom) var(--ease-enter),
-      color var(--dur-ui) var(--ease-out);
+      color var(--dur-state) var(--ease-out);
   }
   .count.none {
     color: var(--ink-3);
@@ -627,7 +629,7 @@
 
   /* Switching between viewing and editing cross-fades the content (no fade-up). */
   .rooms.switched > :global(*) {
-    animation: appear var(--dur-ui) var(--ease-enter) both;
+    animation: appear var(--dur-move) var(--ease-enter) both;
   }
   @keyframes appear {
     from {
@@ -673,8 +675,8 @@
   .setup {
     align-items: center;
     padding: var(--s-5);
-    border-radius: var(--r-tile);
-    background: var(--room-1);
+    border-radius: var(--r-control);
+    background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .setup p {
@@ -704,7 +706,7 @@
     min-height: var(--dock-height);
     padding: var(--s-3) clamp(var(--s-4), 5vw, var(--s-6))
       max(var(--s-3), env(safe-area-inset-bottom));
-    background: var(--room-1);
+    background: var(--surface);
     box-shadow: inset 0 1px 0 var(--line);
   }
   .dock-label {
@@ -733,7 +735,7 @@
       flex-direction: column;
       height: 100dvh;
       padding: var(--s-6) var(--s-5) var(--s-5);
-      background: var(--room-1);
+      background: var(--surface);
       box-shadow: inset -1px 0 0 var(--line);
     }
     .house {
@@ -752,12 +754,12 @@
       grid-template-columns: minmax(0, 1fr) auto;
       gap: var(--s-2) var(--s-3);
       padding: var(--s-3);
-      border-radius: var(--r-tile);
+      border-radius: var(--r-control);
       color: var(--ink-1);
       font-size: var(--text-label);
       font-weight: 560;
       text-decoration: none;
-      transition: background-color var(--dur-ui) var(--ease-out);
+      transition: background-color var(--dur-state) var(--ease-out);
     }
     .room-link :global(.strip) {
       grid-column: 1 / -1;
@@ -800,12 +802,10 @@
       overflow-y: auto;
       overscroll-behavior: contain;
       padding: var(--s-6) var(--s-5) var(--s-6);
-      background: var(--room-1);
+      background: var(--raised);
       box-shadow: inset 1px 0 0 var(--line);
       isolation: isolate;
-      animation: pane-in var(--dur-ui) var(--ease-enter);
-      --button-fill: var(--room-2);
-      --button-fill-hover: var(--room-3);
+      animation: pane-in var(--dur-move) var(--ease-enter);
     }
     /* The open lamp's light falls on the pane from its top-left corner, behind everything. */
     .pane::before {
@@ -843,14 +843,13 @@
         transform: translateX(12px);
       }
     }
-    @media (prefers-reduced-motion: reduce) {
-      .pane {
-        animation-name: fade-in;
-      }
-      @keyframes fade-in {
-        from {
-          opacity: 0;
-        }
+    /* Reduced motion: no movement, only a fade. */
+    :global(:root[data-motion='reduced']) .pane {
+      animation-name: fade-in;
+    }
+    @keyframes fade-in {
+      from {
+        opacity: 0;
       }
     }
   }

@@ -81,10 +81,10 @@
     position: relative;
     display: block;
     width: 100%;
-    height: var(--fader-thickness);
-    border-radius: var(--r-tile);
-    background: var(--room-0);
-    box-shadow: inset 0 0 0 1px var(--line);
+    height: var(--fader);
+    border-radius: var(--r-control);
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px var(--edge);
     overflow: hidden;
     cursor: ew-resize;
     touch-action: pan-y;
@@ -105,8 +105,8 @@
     opacity: 0.92;
     clip-path: inset(0 calc((1 - var(--pos)) * 100%) 0 0);
     transition:
-      clip-path var(--dur-ui) var(--ease-out),
-      opacity var(--dur-ui) var(--ease-out);
+      clip-path var(--dur-state) var(--ease-out),
+      opacity var(--dur-state) var(--ease-out);
   }
   .vertical .fill {
     clip-path: inset(calc((1 - var(--pos)) * 100%) 0 0 0);
@@ -122,18 +122,18 @@
     opacity: 0.5;
     pointer-events: none;
     background:
-      linear-gradient(var(--ink-3), var(--ink-3)) 25% 100% / 1px 8px no-repeat,
-      linear-gradient(var(--ink-3), var(--ink-3)) 50% 100% / 1px 8px no-repeat,
-      linear-gradient(var(--ink-3), var(--ink-3)) 75% 100% / 1px 8px no-repeat;
+      linear-gradient(var(--line), var(--line)) 25% 100% / 1px 8px no-repeat,
+      linear-gradient(var(--line), var(--line)) 50% 100% / 1px 8px no-repeat,
+      linear-gradient(var(--line), var(--line)) 75% 100% / 1px 8px no-repeat;
   }
   .vertical .ticks {
     inset: 0 auto 0 0;
     width: 8px;
     height: auto;
     background:
-      linear-gradient(var(--ink-3), var(--ink-3)) 0 25% / 8px 1px no-repeat,
-      linear-gradient(var(--ink-3), var(--ink-3)) 0 50% / 8px 1px no-repeat,
-      linear-gradient(var(--ink-3), var(--ink-3)) 0 75% / 8px 1px no-repeat;
+      linear-gradient(var(--line), var(--line)) 0 25% / 8px 1px no-repeat,
+      linear-gradient(var(--line), var(--line)) 0 50% / 8px 1px no-repeat,
+      linear-gradient(var(--line), var(--line)) 0 75% / 8px 1px no-repeat;
   }
 
   /* The cap: the focusable thumb, drawn as a fader cap line across the well. */
@@ -146,8 +146,8 @@
     opacity: 0.85;
     outline: none;
     transition:
-      left var(--dur-ui) var(--ease-out),
-      bottom var(--dur-ui) var(--ease-out);
+      left var(--dur-state) var(--ease-out),
+      bottom var(--dur-state) var(--ease-out);
   }
   .vertical .cap {
     top: auto;
@@ -159,7 +159,7 @@
   .cap:focus-visible {
     opacity: 1;
     box-shadow:
-      0 0 0 2px var(--room-0),
+      0 0 0 2px var(--room),
       0 0 0 4px var(--ink-1);
   }
 

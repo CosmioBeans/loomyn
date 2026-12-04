@@ -42,11 +42,11 @@
     user-select: none;
     outline: none;
     transition:
-      background-color var(--dur-micro) var(--ease-out),
-      color var(--dur-micro) var(--ease-out);
+      background-color var(--dur-press) var(--ease-out),
+      color var(--dur-press) var(--ease-out);
   }
   .row[data-highlighted] {
-    background: var(--room-3);
+    background: var(--control-hover);
     color: var(--ink-1);
   }
   .row[data-selected] {
@@ -73,8 +73,8 @@
     opacity: 0;
     transform: scaleY(0.4);
     transition:
-      opacity var(--dur-ui) var(--ease-out),
-      transform var(--dur-ui) var(--ease-out);
+      opacity var(--dur-state) var(--ease-out),
+      transform var(--dur-state) var(--ease-out);
   }
   .row[data-selected] .cap {
     opacity: 1;

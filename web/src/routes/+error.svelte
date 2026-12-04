@@ -68,19 +68,19 @@
   .home {
     display: inline-flex;
     align-items: center;
-    min-height: var(--target-min);
+    min-height: var(--target);
     padding: 0 var(--s-4);
-    border-radius: var(--r-tile);
-    background: var(--room-2);
+    border-radius: var(--r-control);
+    background: var(--control);
     color: var(--ink-1);
     font-size: var(--text-label);
     font-weight: 560;
     text-decoration: none;
-    transition: background-color var(--dur-ui) var(--ease-out);
+    transition: background-color var(--dur-state) var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
     .home:hover {
-      background: var(--room-3);
+      background: var(--control-hover);
     }
   }
 </style>

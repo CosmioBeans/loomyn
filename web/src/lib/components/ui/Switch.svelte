@@ -1,6 +1,7 @@
 <!--
   On/off switch. Bits UI provides role="switch", aria-checked and
-  keyboard support; the styling is local. Inside a `.lit` element the "on" track takes the lamp's light.
+  keyboard support; the styling is local. White when on, whatever the lamp's color: a lamp's color
+  shows only where its light falls.
 -->
 <script lang="ts">
   import { Switch } from 'bits-ui';
@@ -33,9 +34,12 @@
     padding: 0;
     border: 0;
     border-radius: var(--r-round);
-    background: var(--room-3);
+    background: var(--control);
+    box-shadow: inset 0 0 0 1px var(--line);
     cursor: pointer;
-    transition: background-color var(--dur-ui) var(--ease-out);
+    transition:
+      background-color var(--dur-state) var(--ease-out),
+      box-shadow var(--dur-state) var(--ease-out);
   }
   /* 62 x 44 touch area around the 46 x 28 visual. */
   .switch::before {
@@ -50,23 +54,25 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: var(--ink-2);
+    background: var(--ink-3);
     transition:
-      transform var(--dur-micro) var(--ease-out),
-      background-color var(--dur-ui) var(--ease-out);
+      transform var(--dur-press) var(--ease-out),
+      scale var(--dur-press) var(--ease-out),
+      background-color var(--dur-state) var(--ease-out);
   }
   .switch[data-state='checked'] {
-    background: var(--lamp-fill, var(--ink-2));
+    background: var(--ink-1);
+    box-shadow: none;
   }
   .switch[data-state='checked'] .knob {
     transform: translateX(18px);
-    background: var(--room-0);
+    background: var(--room);
   }
   .switch:active .knob {
-    scale: 0.92;
+    scale: 0.9;
   }
   .switch:disabled {
     cursor: not-allowed;
-    opacity: 0.4;
+    opacity: 0.35;
   }
 </style>

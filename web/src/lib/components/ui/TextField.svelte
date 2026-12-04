@@ -59,20 +59,20 @@
     font-weight: 560;
   }
   .input {
-    min-height: var(--target-min);
+    min-height: var(--target);
     padding: 0 var(--s-3);
     border: 0;
-    border-radius: var(--r-tile);
-    background: var(--room-0);
-    box-shadow: inset 0 0 0 1px var(--line);
+    border-radius: var(--r-control);
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--ink-1);
     font-size: var(--text-body);
     caret-color: var(--ink-1);
     outline: none;
-    transition: box-shadow var(--dur-ui) var(--ease-out);
+    transition: box-shadow var(--dur-state) var(--ease-out);
   }
   .input::placeholder {
-    color: var(--ink-3);
+    color: var(--ink-off);
   }
   .input:focus {
     box-shadow: inset 0 0 0 1px var(--ink-3);

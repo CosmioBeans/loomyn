@@ -123,7 +123,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s-1);
-    min-height: var(--target-min);
+    min-height: var(--target);
     margin: calc(var(--s-2) * -1) 0;
     padding: 0;
     border: 0;
@@ -138,8 +138,8 @@
     display: flex;
     color: var(--ink-3);
     transition:
-      transform var(--dur-ui) var(--ease-out),
-      color var(--dur-ui) var(--ease-out);
+      transform var(--dur-state) var(--ease-out),
+      color var(--dur-state) var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
     .open:hover .chevron {

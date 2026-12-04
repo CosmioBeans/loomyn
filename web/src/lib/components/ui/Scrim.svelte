@@ -20,7 +20,7 @@
     position: fixed;
     inset: 0;
     z-index: 20;
-    background: oklch(0.08 0.004 285 / 0.62);
+    background: var(--scrim);
   }
   .scrim[data-state='open'] {
     animation: fade-in var(--dur-bloom) var(--ease-out);

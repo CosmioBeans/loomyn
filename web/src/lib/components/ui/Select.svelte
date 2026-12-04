@@ -127,15 +127,15 @@
     display: flex;
     align-items: center;
     gap: var(--s-3);
-    min-height: var(--target-min);
+    min-height: var(--target);
     padding: 0 var(--s-2) 0 var(--s-4);
     border: 0;
-    border-radius: var(--r-tile);
-    background: var(--room-0);
-    box-shadow: inset 0 0 0 1px var(--line);
+    border-radius: var(--r-control);
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px var(--edge);
     text-align: start;
     cursor: pointer;
-    transition: box-shadow var(--dur-ui) var(--ease-out);
+    transition: box-shadow var(--dur-state) var(--ease-out);
   }
   .trigger[data-state='open'] {
     box-shadow: inset 0 0 0 1px var(--ink-3);
@@ -157,12 +157,12 @@
     text-overflow: ellipsis;
   }
   .placeholder {
-    color: var(--ink-3);
+    color: var(--ink-off);
   }
   .chevron {
     display: flex;
     color: var(--ink-3);
-    transition: transform var(--dur-ui) var(--ease-out);
+    transition: transform var(--dur-state) var(--ease-out);
   }
   .trigger[data-state='open'] .chevron {
     transform: rotate(180deg);

@@ -5,7 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="text-scale" content="scale" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0b0b0e" />
+    <meta name="theme-color" content="#0b0b0b" />
+    <link
+      rel="preload"
+      href="%sveltekit.assets%/fonts/doto-values.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="%sveltekit.assets%/fonts/mona-sans-variable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script>
+      // Motion, before the first paint: the choice saved on this device (Full or Reduced) wins over
+      // the system's. Components read data-motion; motion.ts keeps it current.
+      (function () {
+        var query = matchMedia('(prefers-reduced-motion: reduce)');
+        function apply() {
+          var chosen = null;
+          try {
+            chosen = localStorage.getItem('loomyn-motion');
+          } catch (e) {}
+          document.documentElement.dataset.motion =
+            chosen === 'full' || chosen === 'reduced' ? chosen : query.matches ? 'reduced' : 'full';
+        }
+        apply();
+        query.addEventListener('change', apply);
+      })();
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

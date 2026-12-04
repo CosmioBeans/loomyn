@@ -201,7 +201,7 @@
   }
   .disc:focus-visible {
     box-shadow:
-      0 0 0 3px var(--room-0),
+      0 0 0 3px var(--room),
       0 0 0 5px var(--ink-1);
   }
   .disc.disabled {
@@ -219,11 +219,11 @@
   .pin {
     width: 14px;
     height: 14px;
-    box-shadow: 0 0 0 2px var(--room-0);
+    box-shadow: 0 0 0 2px var(--room);
     transition:
-      left var(--dur-ui) var(--ease-out),
-      top var(--dur-ui) var(--ease-out),
-      opacity var(--dur-ui) var(--ease-out);
+      left var(--dur-state) var(--ease-out),
+      top var(--dur-state) var(--ease-out),
+      opacity var(--dur-state) var(--ease-out);
   }
   .pin.dimmed {
     opacity: 0.35;
@@ -232,11 +232,11 @@
     width: 22px;
     height: 22px;
     box-shadow:
-      0 0 0 2px var(--room-0),
+      0 0 0 2px var(--room),
       0 0 0 4px var(--ink-1);
     transition:
-      left var(--dur-ui) var(--ease-out),
-      top var(--dur-ui) var(--ease-out);
+      left var(--dur-state) var(--ease-out),
+      top var(--dur-state) var(--ease-out);
   }
   .dragging .marker {
     transition: none;

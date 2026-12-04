@@ -148,14 +148,11 @@
     flex-direction: column;
     min-height: 0;
     color: var(--ink-1);
-    background: var(--room-2);
+    background: var(--raised);
     box-shadow:
       var(--shadow-overlay),
       inset 0 0 0 1px var(--line);
     outline: none;
-    /* Controls on a raised surface step up one level so they still read as controls. */
-    --button-fill: var(--room-3);
-    --button-fill-hover: var(--room-4);
   }
   /* Lit by a lamp: its pool falls from the top-left corner, behind everything, inside the edges. */
   .layer.lit {
@@ -193,7 +190,7 @@
     width: var(--layer-width, auto);
     max-width: calc(100vw - 2 * var(--s-3));
     max-height: var(--bits-floating-available-height, 70svh);
-    border-radius: var(--r-tile);
+    border-radius: var(--r-control);
     transform-origin: var(--bits-floating-transform-origin, top center);
   }
 
@@ -205,7 +202,7 @@
     height: fit-content;
     max-height: 85svh;
     margin: auto;
-    border-radius: var(--r-tile);
+    border-radius: var(--r-control);
   }
 
   /* ---- Sheet: rises from the bottom edge on phones ---- */
@@ -214,11 +211,11 @@
     inset: auto 0 0;
     max-height: 85svh;
     padding-bottom: env(safe-area-inset-bottom);
-    border-radius: var(--r-tile) var(--r-tile) 0 0;
+    border-radius: var(--r-control) var(--r-control) 0 0;
     box-shadow:
-      0 -16px 48px -16px oklch(0 0 0 / 0.65),
+      var(--shadow-sheet),
       inset 0 1px 0 var(--line);
-    transition: translate var(--dur-ui) var(--ease-out);
+    transition: translate var(--dur-move) var(--ease-out);
   }
   .sheet.dragging {
     transition: none;
@@ -248,11 +245,11 @@
   /* ---- Motion: enter decelerating, exit about 25% quicker, never from scale(0) ---- */
   .popover[data-state='open'],
   .dialog[data-state='open'] {
-    animation: pop-in var(--dur-ui) var(--ease-enter);
+    animation: pop-in var(--dur-move) var(--ease-enter);
   }
   .popover[data-state='closed'],
   .dialog[data-state='closed'] {
-    animation: pop-out calc(var(--dur-ui) * 0.75) var(--ease-exit) forwards;
+    animation: pop-out calc(var(--dur-move) * 0.75) var(--ease-exit) forwards;
   }
   .sheet[data-state='open'] {
     animation: rise var(--dur-bloom) var(--ease-enter);
@@ -261,13 +258,11 @@
     animation: sink calc(var(--dur-bloom) * 0.75) var(--ease-exit) forwards;
   }
   /* Reduced motion: no movement, only a fade. */
-  @media (prefers-reduced-motion: reduce) {
-    .layer[data-state='open'] {
-      animation-name: fade-in;
-    }
-    .layer[data-state='closed'] {
-      animation-name: fade-out;
-    }
+  :global(:root[data-motion='reduced']) .layer[data-state='open'] {
+    animation-name: fade-in;
+  }
+  :global(:root[data-motion='reduced']) .layer[data-state='closed'] {
+    animation-name: fade-out;
   }
 
   @keyframes pop-in {

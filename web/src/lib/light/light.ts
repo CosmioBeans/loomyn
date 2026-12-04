@@ -128,7 +128,8 @@ function linearSrgbToOklch(rgb: Vec3): Oklch {
   return [l, c, h];
 }
 
-function oklchToLinearSrgb([l, c, h]: Oklch): Vec3 {
+/** Linear-light sRGB channels for an OKLCH color (outside 0-1 when a screen can't show it). */
+export function oklchToLinearSrgb([l, c, h]: Oklch): readonly [number, number, number] {
   const rad = (h * Math.PI) / 180;
   const lms_ = mul(LAB_TO_LMS_, [l, c * Math.cos(rad), c * Math.sin(rad)]);
   return mul(LMS_TO_SRGB, lms_.map((v) => v ** 3) as unknown as Vec3);

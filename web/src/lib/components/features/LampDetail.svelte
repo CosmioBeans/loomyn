@@ -195,11 +195,11 @@
     line-height: 0.8;
     letter-spacing: -0.02em;
     transition:
-      font-variation-settings var(--dur-ui) var(--ease-out),
-      color var(--dur-ui) var(--ease-out);
+      font-variation-settings var(--dur-state) var(--ease-out),
+      color var(--dur-state) var(--ease-out);
   }
   .on .level {
-    color: var(--lamp-ink);
+    color: var(--ink-1);
   }
   .level small {
     margin-left: 0.1em;
