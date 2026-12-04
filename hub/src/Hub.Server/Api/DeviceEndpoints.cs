@@ -7,7 +7,8 @@ public sealed record AddressBody(string? Address);
 
 /// <summary>
 /// The device API: the bulbs the hub talks to, with their addresses, MACs and drivers. Keys go in
-/// (adding a device) and never come out. Names and rooms are the lamps' (<c>/api/lamps</c>).
+/// (adding a device) and never come out. Names and rooms are the lamps' (<c>/api/lamps</c>). All of it
+/// needs a signed-in person.
 /// </summary>
 public static class DeviceEndpoints
 {

@@ -8,6 +8,7 @@ using Hub.Server.Bulbs;
 using Hub.Server.Home;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,9 +18,10 @@ namespace Hub.Server.Tests;
 /// <summary>
 /// The HTTP API end to end: the real hub, hosted in-process, with fake bulbs on a fake network and a
 /// fresh state folder per test. Each hub starts by importing a bulb list from an older hub: two lamps
-/// on Loomyn's firmware and a stock bulb. (One class, in several files, so hubs start one at a time:
-/// Program sets Serilog's static logger.)
+/// on Loomyn's firmware and a stock bulb. The client is signed in. (Every class that starts a hub is
+/// in the "hub" collection, so hubs start one at a time: Program sets Serilog's static logger.)
 /// </summary>
+[Collection("hub")]
 public sealed partial class ApiTests : IAsyncDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -35,6 +37,7 @@ public sealed partial class ApiTests : IAsyncDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "hub-tests", Guid.NewGuid().ToString("N"));
     private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _http;
+    private readonly CookieContainer _cookies = new();
     private readonly FakeNetwork _network = new();
     private readonly FakeBulb _a, _b, _c;
 
@@ -53,6 +56,8 @@ public sealed partial class ApiTests : IAsyncDisposable
             ] }
             """);
 
+        var token = TestAccounts.Seed(StateDir);
+
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseSetting("Hub:StateDirectory", StateDir);
@@ -61,7 +66,8 @@ public sealed partial class ApiTests : IAsyncDisposable
             host.UseSetting("Hub:BlinkMilliseconds", "1");
             host.ConfigureTestServices(services => services.AddSingleton<IBulbDriverFactory>(_network));
         });
-        _http = _factory.CreateClient();
+        _http = _factory.CreateDefaultClient(new CookieContainerHandler(_cookies));
+        _cookies.Add(_http.BaseAddress!, new Cookie(TestAccounts.CookieName, token));
     }
 
     private string StateDir => Path.Combine(_dir, "state");

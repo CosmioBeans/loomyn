@@ -137,6 +137,26 @@ public static partial class DeviceEdits
     }
 
     /// <summary>
+    /// An address for a device being added or moved through the API: on the home network only (see
+    /// <see cref="LocalNetwork"/>), and for Loomyn's firmware on port 80, the lamps' port. The hub sends
+    /// requests there, so an address out on the internet, or this computer's own, is refused. Returns
+    /// the problem, or null and the address trimmed (with ":80" dropped).
+    /// </summary>
+    public static string? CheckLanAddress(string driver, string? raw, out string clean)
+    {
+        if (CheckAddress(raw, allowPort: driver == DeviceDrivers.Loomyn, out clean) is { } problem) return problem;
+        var host = clean;
+        var colon = clean.StartsWith('[') ? clean.IndexOf("]:", StringComparison.Ordinal) + 1 : clean.LastIndexOf(':');
+        if (colon > 0)
+        {
+            if (clean[(colon + 1)..] != "80") return "Loomyn lamps answer on port 80: give the address alone, such as 192.168.1.40.";
+            host = clean = clean[..colon];
+        }
+        var local = LocalNetwork.ParseLiteral(host) is { } ip ? LocalNetwork.IsPrivate(ip) : LocalNetwork.IsLocalName(host);
+        return local ? null : "Give an address on your home network, such as 192.168.1.40, or a name ending in .local or .lan.";
+    }
+
+    /// <summary>
     /// A key for the driver: 64 hex digits for Loomyn (returned in lower case), 16 characters for a
     /// stock bulb. Returns the problem, or null and the key tidied. Never repeats the key.
     /// </summary>

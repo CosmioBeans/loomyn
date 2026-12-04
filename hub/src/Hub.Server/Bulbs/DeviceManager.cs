@@ -63,7 +63,7 @@ public sealed class DeviceManager(
         var driver = request.Driver?.Trim().ToLowerInvariant() ?? DeviceDrivers.Loomyn;
         if (driver is not (DeviceDrivers.Loomyn or DeviceDrivers.Tuya))
             return new DeviceRefused("driver", "The driver is \"loomyn\" (Loomyn's firmware) or \"tuya\" (stock firmware).");
-        if (DeviceEdits.CheckAddress(request.Address, allowPort: driver == DeviceDrivers.Loomyn, out var address) is { } badAddress)
+        if (DeviceEdits.CheckLanAddress(driver, request.Address, out var address) is { } badAddress)
             return new DeviceRefused("address", badAddress);
         if (DeviceEdits.CheckKey(driver, request.Key, out var key) is { } badKey) return new DeviceRefused("key", badKey);
         string? name = null;
@@ -138,7 +138,7 @@ public sealed class DeviceManager(
     public async Task<DeviceEdit> ChangeAddressAsync(string id, string? rawAddress, CancellationToken ct)
     {
         if (store.Current.Find(id) is not { } current) return new DeviceMissing(id);
-        if (DeviceEdits.CheckAddress(rawAddress, allowPort: current.Driver == DeviceDrivers.Loomyn, out var address) is { } bad)
+        if (DeviceEdits.CheckLanAddress(current.Driver, rawAddress, out var address) is { } bad)
             return new DeviceRefused("address", bad);
 
         await _gate.WaitAsync(ct);

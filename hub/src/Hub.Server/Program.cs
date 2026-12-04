@@ -4,9 +4,17 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hub.Core.Home;
 using Hub.Server;
+using Hub.Server.Accounts;
 using Hub.Server.Api;
 using Hub.Server.Bulbs;
 using Hub.Server.Home;
+using Hub.Server.State;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.Extensions.Options;
 using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Compact;
@@ -87,6 +95,32 @@ try
     builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManager>());
     builder.Services.AddSingleton<Lamps>();
 
+    // Sign-in (decision 0015): accounts and sessions in the state folder. Every endpoint needs a
+    // signed-in person unless it says otherwise (light control is open by default).
+    builder.Services.AddSingleton(sp => new AccountStore(StateDirectory(sp.GetRequiredService<IConfiguration>()),
+        sp.GetRequiredService<ILogger<AccountStore>>()));
+    builder.Services.AddSingleton(sp => new SessionStore(StateDirectory(sp.GetRequiredService<IConfiguration>()),
+        sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<SessionStore>>()));
+    builder.Services.AddSingleton<SignInThrottle>();
+    builder.Services.AddSingleton<AccountManager>();
+    builder.Services.AddAuthentication(SessionAuthentication.SchemeName)
+        .AddScheme<AuthenticationSchemeOptions, SessionAuthentication>(SessionAuthentication.SchemeName, null);
+    builder.Services.AddAuthorizationBuilder()
+        .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+        .AddPolicy(Policies.LightControl, policy => policy.RequireAssertion(context =>
+            context.User.Identity?.IsAuthenticated == true
+            || !Policies.LightControlNeedsSignIn(context.Resource is HttpContext http
+                ? http.RequestServices.GetRequiredService<IConfiguration>()
+                : builder.Configuration)));
+
+    // Sessions don't use ASP.NET Data Protection, so a restart signs nobody out; its keys are still
+    // kept in the state folder (owner-only) for anything in the framework that does.
+    builder.Services.AddDataProtection().SetApplicationName("loomyn");
+    builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(sp => new ConfigureOptions<KeyManagementOptions>(options =>
+        options.XmlRepository = new FileSystemXmlRepository(
+            PrivateFile.Folder(Path.Combine(StateDirectory(sp.GetRequiredService<IConfiguration>()), "keys")),
+            sp.GetRequiredService<ILoggerFactory>())));
+
     var app = builder.Build();
 
     app.UseSerilogRequestLogging(options =>
@@ -96,10 +130,15 @@ try
             : http.Request.Path.StartsWithSegments("/api") ? LogEventLevel.Information
             : LogEventLevel.Debug);
 
+    // Host names, other sites and JSON first; then the dashboard's files, which are open to anyone.
+    app.UseMiddleware<RequestChecks>();
     app.UseDefaultFiles();
     app.UseStaticFiles();
+    app.UseAuthentication();
+    app.UseAuthorization();
 
-    app.MapHealthChecks("/healthz");
+    app.MapHealthChecks("/healthz").AllowAnonymous();
+    app.MapAccountApi();
     app.MapHomeApi();
     app.MapLampApi();
     app.MapDeviceApi();
@@ -107,15 +146,16 @@ try
 
     // The dashboard is a single-page app: unknown API paths are 404s; any other
     // path without a file extension gets the app shell, which routes in the browser.
-    app.MapFallback("/api/{**path}", () => Results.NotFound());
-    app.MapFallbackToFile("200.html");
+    app.MapFallback("/api/{**path}", () => Results.NotFound()).AllowAnonymous();
+    app.MapFallbackToFile("200.html").AllowAnonymous();
 
     var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
     app.Logger.HubStarting(version, app.Environment.EnvironmentName, logDirectory);
 
-    // Open the device list and the home layout now, so an import or a new lamp is logged at start-up,
-    // not on first use.
+    // Open the device list, the home layout and the accounts now, so an import, a new lamp or the
+    // setup code is logged at start-up, not on first use.
     app.Services.GetRequiredService<HomeStore>();
+    app.Services.GetRequiredService<AccountManager>();
 
     app.Run();
 

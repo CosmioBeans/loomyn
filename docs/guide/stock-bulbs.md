@@ -58,9 +58,10 @@ uses), `tools/tuya/fetch-keys.py` gets them using
    virtual environment there with `pip install requests`.
 3. Run `tools/tuya/fetch-keys.py` with that environment's Python (`-I`), the FlagX folder, the config
    file (`config/bulbs.local.json`), `<deviceId>=<ip>` for each bulb and
-   `--hub http://<the hub's address>`, and type your Sylvania account's email and password. It keeps
-   the keys in the config file, adds each bulb to the hub (which checks the bulb answers with its key,
-   then shows it as a lamp, no restart needed), and never prints a key.
+   `--hub http://<the hub's address>`, and type your Sylvania account's email and password, then your
+   hub account's name and password. It keeps the keys in the config file, adds each bulb to the hub
+   (which checks the bulb answers with its key, then shows it as a lamp, no restart needed), and never
+   prints a key.
 4. Delete the download and the environment.
 5. Reserve each bulb's address in your router, then block its internet access.
 

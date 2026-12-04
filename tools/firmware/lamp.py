@@ -8,7 +8,8 @@
     python tools/firmware/lamp.py restart <address>
     python tools/firmware/lamp.py update  <address> <image.uf2>
     python tools/firmware/lamp.py setup   <name> [--ssid NAME]     (PC joined to the lamp's own network)
-    python tools/firmware/lamp.py adopt   <name> <address> --hub http://<hub>   (add it to the hub)
+    python tools/firmware/lamp.py adopt   <name> <address> --hub http://<hub>   (add it to the hub; asks
+                                                                               you to sign in to the hub)
 
 Keys live in the config folder: `config/lamps.local.json` in this repository, or wherever
 LOOMYN_CONFIG_DIR points. The file is ignored by git and holds secrets. This tool never prints a key.
@@ -46,6 +47,7 @@ TIMEOUT = 10
 UPDATE_TIMEOUT = 120
 # The hub answers `adopt` only after it has asked the lamp who it is and checked the key.
 HUB_TIMEOUT = 30
+SESSION_COOKIES = ("loomyn-session", "__Host-loomyn-session")  # the hub's sign-in cookie, over HTTP and HTTPS
 LOOMYN_FIRMWARE = ("loomyn", "home-lighting")  # "firmware" in /api/info; the second before 0.4.0
 
 
@@ -273,7 +275,11 @@ def cmd_adopt(args) -> None:
     if info.get("name") != args.name:
         print(f'Note: the lamp calls itself "{info.get("name")}".')
     body = {"address": args.address, "key": key_for(info).hex(), "name": args.name}
-    status, device = hub_post(hub + "/api/devices", body)
+    cookie = hub_sign_in(hub)
+    try:
+        status, device = hub_post(hub + "/api/devices", body, cookie)
+    finally:
+        hub_sign_out(hub, cookie)
     if status == 201:
         print(f"{args.name} ({info['mac']}) at {args.address}: added to the hub as lamp {device.get('lampId')}.")
     else:
@@ -281,23 +287,63 @@ def cmd_adopt(args) -> None:
               f"key and keeps its name and room (lamp {device.get('lampId')}).")
 
 
-def hub_post(url: str, body: dict) -> tuple[int, dict]:
-    """POST JSON to the hub; on a refusal, exit with the hub's reasons (never the body: it has a key)."""
+def hub_sign_in(hub: str) -> str:
+    """Signs in to the hub with a name and password typed here (never stored or shown).
+
+    Returns the session cookie, as `name=value`, for the requests that follow.
+    """
+    print(f"Sign in to the hub at {hub} (the password is not shown or stored).")
+    name = input("Name: ").strip()
+    body = json.dumps({"name": name, "password": getpass.getpass("Password: ")}).encode()
+    try:
+        request = urllib.request.Request(hub + "/api/session", data=body, method="POST",
+                                         headers={"Content-Type": "application/json"})
+        del body
+        with urllib.request.urlopen(request, timeout=HUB_TIMEOUT) as response:
+            cookies = response.headers.get_all("Set-Cookie") or []
+    except urllib.error.HTTPError as error:
+        sys.exit(f"The hub refused the sign-in: {hub_problem(error)}")
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        sys.exit(f"POST {hub}/api/session: {network_problem(error)}")
+    for cookie in cookies:
+        pair = cookie.split(";", 1)[0].strip()
+        if pair.partition("=")[0] in SESSION_COOKIES:
+            return pair
+    sys.exit("The hub didn't start a session. Is that a Loomyn hub's address?")
+
+
+def hub_sign_out(hub: str, cookie: str) -> None:
+    """Ends the session, so it doesn't linger in the hub's list. A failure here changes nothing."""
+    try:
+        request = urllib.request.Request(hub + "/api/session", method="DELETE", headers={"Cookie": cookie})
+        with urllib.request.urlopen(request, timeout=HUB_TIMEOUT):
+            pass
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+
+
+def hub_problem(error: urllib.error.HTTPError) -> str:
+    """The hub's reasons for refusing a request (RFC 9457 problem details), in a sentence."""
+    try:
+        problem = json.loads(error.read() or b"{}")
+    except (OSError, ValueError):
+        problem = {}
+    if not isinstance(problem, dict):
+        problem = {}
+    errors = problem.get("errors")
+    reasons = [m for messages in errors.values() for m in messages] if isinstance(errors, dict) else []
+    return " ".join(reasons) or " ".join(str(p) for p in (problem.get("title"), problem.get("detail")) if p) or str(error.code)
+
+
+def hub_post(url: str, body: dict, cookie: str) -> tuple[int, dict]:
+    """POST JSON to the hub, signed in; on a refusal, exit with the hub's reasons (never the body: it has a key)."""
     try:
         request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                         headers={"Content-Type": "application/json"})
+                                         headers={"Content-Type": "application/json", "Cookie": cookie})
         with urllib.request.urlopen(request, timeout=HUB_TIMEOUT) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
-        try:
-            problem = json.loads(error.read() or b"{}")
-        except (OSError, ValueError):
-            problem = {}
-        if not isinstance(problem, dict):
-            problem = {}
-        errors = problem.get("errors")
-        reasons = [m for messages in errors.values() for m in messages] if isinstance(errors, dict) else []
-        sys.exit(f"The hub refused: {' '.join(reasons) or problem.get('title') or error.code}")
+        sys.exit(f"The hub refused: {hub_problem(error)}")
     except (OSError, http.client.HTTPException, ValueError) as error:
         sys.exit(f"POST {url}: {network_problem(error)}")
     try:

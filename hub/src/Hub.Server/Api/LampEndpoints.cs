@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hub.Core.Bulbs;
 using Hub.Core.Home;
+using Hub.Server.Accounts;
 using Hub.Server.Home;
 
 namespace Hub.Server.Api;
@@ -17,17 +18,21 @@ public sealed record GroupCommand(
     bool All,
     BulbCommand Command);
 
-/// <summary>The lamp API: lamps with live state, renaming and moving, commands.</summary>
+/// <summary>
+/// The lamp API: lamps with live state, renaming and moving, commands. Seeing lamps, commands and
+/// blinking are light control; renaming, moving and ordering need a signed-in person.
+/// </summary>
 public static class LampEndpoints
 {
     public static IEndpointRouteBuilder MapLampApi(this IEndpointRouteBuilder app)
     {
         var lamps = app.MapGroup("/api/lamps");
 
-        lamps.MapGet("/", (Lamps all) => all.All());
+        lamps.MapGet("/", (Lamps all) => all.All()).RequireAuthorization(Policies.LightControl);
 
         lamps.MapGet("/{id}", (string id, Lamps all) =>
-            all.Get(id) is { } view ? Results.Ok(view) : ApiResults.NotFound("lamp", id));
+            all.Get(id) is { } view ? Results.Ok(view) : ApiResults.NotFound("lamp", id))
+            .RequireAuthorization(Policies.LightControl);
 
         // Rename and/or move: { "name": "Desk lamp" }, { "roomId": "office" }, { "roomId": null } (no room)
         lamps.MapPatch("/{id}", async (string id, JsonObject body, HomeStore home, Lamps all, CancellationToken ct) =>
@@ -51,11 +56,13 @@ public static class LampEndpoints
 
         // Change one lamp: { "power": true, "brightness": 60, "colorTempK": 3000 } or { "hue": 240, "saturation": 100 }
         lamps.MapPost("/{id}/command", async (string id, BulbCommand command, Lamps all, CancellationToken ct) =>
-            Answer(id, await all.CommandAsync(id, command, ct)));
+            Answer(id, await all.CommandAsync(id, command, ct)))
+            .RequireAuthorization(Policies.LightControl);
 
         // Blink a lamp three times so you can tell which bulb it is; its light comes back as it was
         lamps.MapPost("/{id}/identify", async (string id, Lamps all, CancellationToken ct) =>
-            Answer(id, await all.IdentifyAsync(id, ct)));
+            Answer(id, await all.IdentifyAsync(id, ct)))
+            .RequireAuthorization(Policies.LightControl);
 
         // Change a group: { "roomId": "living-room", "command": { "power": false } }, or lampIds, zoneId, all: true
         lamps.MapPost("/command", async (GroupCommand body, Lamps all, CancellationToken ct) =>
@@ -64,7 +71,7 @@ public static class LampEndpoints
             var (targets, problem) = all.Resolve(new LampTarget(body.LampIds, body.RoomId, body.ZoneId, body.All));
             if (targets is null) return ApiResults.BadRequest(problem!);
             return Results.Ok(await all.CommandManyAsync(targets, body.Command, ct));
-        });
+        }).RequireAuthorization(Policies.LightControl);
 
         return app;
     }

@@ -16,7 +16,7 @@ printed.
 
 Bulbs already in the config keep their keys; one given a different address here gets that address.
 With --hub (or LOOMYN_HUB set), each bulb named is also added to the hub, which checks it answers
-with its key and adds it as a lamp.
+with its key and adds it as a lamp. Adding needs a sign-in to the hub, typed at the prompt too.
 """
 
 import argparse
@@ -39,6 +39,7 @@ SYLVANIA_COUNTRY_CODE = 1
 HUB_TIMEOUT = 30
 # As the hub checks it: letters, digits, - and _, up to 64.
 DEVICE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+SESSION_COOKIES = ("loomyn-session", "__Host-loomyn-session")  # the hub's sign-in cookie, over HTTP and HTTPS
 
 
 def bulb_argument(text: str) -> tuple[str, str]:
@@ -122,31 +123,76 @@ def write_private(path: pathlib.Path, text: str) -> None:
         os.chmod(path, 0o600)  # the umask may have taken more than group and other bits
 
 
-def add_to_hub(hub: str, bulb: dict) -> str:
-    """Adds one bulb to the hub; returns what happened, in words (never the key)."""
+def hub_problem(error: urllib.error.HTTPError) -> str:
+    """The hub's reasons for refusing a request (RFC 9457 problem details), in a sentence."""
+    try:
+        problem = json.loads(error.read() or b"{}")
+    except (OSError, ValueError):
+        problem = {}
+    if not isinstance(problem, dict):
+        problem = {}
+    errors = problem.get("errors")
+    reasons = [m for messages in errors.values() for m in messages] if isinstance(errors, dict) else []
+    return " ".join(reasons) or " ".join(str(p) for p in (problem.get("title"), problem.get("detail")) if p) or str(error.code)
+
+
+def no_answer(error: BaseException) -> str:
+    """Why the hub didn't answer, in words."""
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason if not isinstance(error.reason, str) else error
+    if isinstance(error, TimeoutError):
+        return "the hub didn't answer in time"
+    return f"the hub didn't answer: {error}"
+
+
+def hub_sign_in(hub: str) -> str:
+    """Signs in to the hub with a name and password typed here (never stored or shown).
+
+    Returns the session cookie, as `name=value`, for the requests that follow.
+    """
+    print(f"\nSign in to the hub at {hub} (the password is not shown or stored).")
+    name = input("Name: ").strip()
+    body = json.dumps({"name": name, "password": getpass.getpass("Password: ")}).encode()
+    try:
+        request = urllib.request.Request(hub + "/api/session", data=body, method="POST",
+                                         headers={"Content-Type": "application/json"})
+        del body
+        with urllib.request.urlopen(request, timeout=HUB_TIMEOUT) as response:
+            cookies = response.headers.get_all("Set-Cookie") or []
+    except urllib.error.HTTPError as error:
+        sys.exit(f"The hub refused the sign-in: {hub_problem(error)}")
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        sys.exit(no_answer(error))
+    for cookie in cookies:
+        pair = cookie.split(";", 1)[0].strip()
+        if pair.partition("=")[0] in SESSION_COOKIES:
+            return pair
+    sys.exit("The hub didn't start a session. Is that a Loomyn hub's address?")
+
+
+def hub_sign_out(hub: str, cookie: str) -> None:
+    """Ends the session, so it doesn't linger in the hub's list. A failure here changes nothing."""
+    try:
+        request = urllib.request.Request(hub + "/api/session", method="DELETE", headers={"Cookie": cookie})
+        with urllib.request.urlopen(request, timeout=HUB_TIMEOUT):
+            pass
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+
+
+def add_to_hub(hub: str, cookie: str, bulb: dict) -> str:
+    """Adds one bulb to the hub, signed in; returns what happened, in words (never the key)."""
     body = {"driver": "tuya", "id": bulb.get("id"), "address": bulb.get("ip"), "key": bulb.get("key"),
             "name": bulb.get("name")}
     try:
         request = urllib.request.Request(hub + "/api/devices", data=json.dumps(body).encode(), method="POST",
-                                         headers={"Content-Type": "application/json"})
+                                         headers={"Content-Type": "application/json", "Cookie": cookie})
         with urllib.request.urlopen(request, timeout=HUB_TIMEOUT) as response:
             return "added to the hub" if response.status == 201 else "already in the hub; key and address updated"
     except urllib.error.HTTPError as error:
-        try:
-            problem = json.loads(error.read() or b"{}")
-        except (OSError, ValueError):
-            problem = {}
-        if not isinstance(problem, dict):
-            problem = {}
-        errors = problem.get("errors")
-        reasons = [m for messages in errors.values() for m in messages] if isinstance(errors, dict) else []
-        return f"the hub refused it: {' '.join(reasons) or problem.get('title') or error.code}"
+        return f"the hub refused it: {hub_problem(error)}"
     except (OSError, http.client.HTTPException, ValueError) as error:
-        if isinstance(error, urllib.error.URLError):
-            error = error.reason
-        if isinstance(error, TimeoutError):
-            return "the hub didn't answer in time"
-        return f"the hub didn't answer: {error}"
+        return no_answer(error)
 
 
 def main() -> None:
@@ -221,9 +267,13 @@ def main() -> None:
     if moved:
         print(f"New addresses for {len(moved)}: {', '.join(moved)}.")
     if hub:
-        for device_id in wanted:
-            if device_id in known:
-                print(f"  {known[device_id].get('name', device_id)}: {add_to_hub(hub, known[device_id])}")
+        cookie = hub_sign_in(hub)
+        try:
+            for device_id in wanted:
+                if device_id in known:
+                    print(f"  {known[device_id].get('name', device_id)}: {add_to_hub(hub, cookie, known[device_id])}")
+        finally:
+            hub_sign_out(hub, cookie)
     else:
         print("To add them to the hub, run this again with --hub http://<the hub's address>.")
 

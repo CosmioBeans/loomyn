@@ -40,7 +40,8 @@ python -I tools/firmware/lamp.py adopt "Desk lamp" 192.168.1.40 --hub http://<th
 
 This sends the hub the lamp's address and key (from `config/lamps.local.json`). The hub checks that
 the lamp answers and takes the key, keeps both in its state folder, and adds the lamp straight away:
-no restart. (Set `LOOMYN_HUB` to the hub's address to leave out `--hub`.)
+no restart. (Set `LOOMYN_HUB` to the hub's address to leave out `--hub`.) Adding a lamp needs your hub
+account: `adopt` asks for its name and password (not shown or stored) and signs out when it's done.
 
 If the hub already knows the lamp (the same MAC address: say, you reset it and set it up again), it
 gets the new key and keeps its name, room and scenes. So does a bulb the hub had on its stock firmware
@@ -62,15 +63,26 @@ hub, a crash), starts the count over.
 
 ## Changing a lamp's address, or removing it
 
-The hub's device API does both (there's no sign-in yet, so anyone on your network can too):
+The hub's device API does both, for someone signed in. Sign in with curl, which keeps the session in a
+cookie file: type the line with your name and password, then press Ctrl+D (Ctrl+Z and Enter on
+Windows), so the password stays out of your shell's history.
 
 ```bash
-curl -X PATCH http://<hub>/api/devices/<id> -H 'Content-Type: application/json' -d '{"address": "192.168.1.41"}'
-curl -X DELETE http://<hub>/api/devices/<id>
+curl -c hub.cookie -H 'Content-Type: application/json' -d @- http://<hub>/api/session
+{"name": "Alex", "password": "your password"}
 ```
 
-`curl http://<hub>/api/devices` lists the ids, addresses and MAC addresses (never the keys). Removing a
-lamp also takes it out of its room, zones and scenes. It keeps its key until you reset it.
+```bash
+curl -b hub.cookie http://<hub>/api/devices
+curl -b hub.cookie -X PATCH http://<hub>/api/devices/<id> -H 'Content-Type: application/json' -d '{"address": "192.168.1.41"}'
+curl -b hub.cookie -X DELETE http://<hub>/api/devices/<id>
+curl -b hub.cookie -X DELETE http://<hub>/api/session && rm hub.cookie
+```
+
+The first lists the ids, addresses and MAC addresses (never the keys); the last signs out. An address
+must be on your home network: a private IP address, or a name ending in `.local`, `.lan`,
+`.home.arpa` or `.internal`. Removing a lamp also takes it out of its room, zones and scenes. It keeps
+its key until you reset it.
 
 If a lamp loses your WiFi for 5 minutes (a new router, a changed password), it opens `loomyn-xxxx` as
 well while it keeps trying. On that network it still accepts only signed requests. To move it to a

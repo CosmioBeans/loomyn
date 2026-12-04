@@ -22,7 +22,9 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      '/api': { target: hub, changeOrigin: true },
+      // The hub refuses changes whose Origin names another host, and the browser's Origin here is
+      // the dev server's, so the proxy gives the hub's own.
+      '/api': { target: hub, changeOrigin: true, headers: { origin: new URL(hub).origin } },
       '/healthz': { target: hub, changeOrigin: true }
     }
   },

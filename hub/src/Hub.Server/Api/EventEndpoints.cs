@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Threading.Channels;
+using Hub.Server.Accounts;
 using Hub.Server.Home;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
@@ -24,7 +25,7 @@ public static class EventEndpoints
 
     public static IEndpointRouteBuilder MapEventStream(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/events", StreamAsync);
+        app.MapGet("/api/events", StreamAsync).RequireAuthorization(Policies.LightControl);
         return app;
     }
 

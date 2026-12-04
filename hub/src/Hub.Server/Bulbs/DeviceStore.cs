@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using Hub.Core.Devices;
 using Hub.Server.Home;
+using Hub.Server.State;
 
 namespace Hub.Server.Bulbs;
 
@@ -17,8 +17,6 @@ namespace Hub.Server.Bulbs;
 /// </remarks>
 public sealed class DeviceStore : IDisposable
 {
-    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
     private readonly string _path;
     private readonly ILogger<DeviceStore> _log;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -83,43 +81,15 @@ public sealed class DeviceStore : IDisposable
 
     // ---------------------------------------------------------------- reading
 
+    // The list, or its backup; an unreadable file is kept aside for a person to look at.
     private (DeviceList? List, bool FromBackup) Load()
     {
-        if (!File.Exists(_path)) return (TryReadBackup(), true);
-        try
-        {
-            return (Read(_path), false);
-        }
-        catch (Exception ex) when (IsUnreadable(ex))
-        {
-            // Never overwrite an unreadable file: keep it for a person to look at.
-            var aside = $"{_path}.broken-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
-            File.Move(_path, aside);
-            Tighten(aside);
-            _log.DeviceListUnreadable(_path, aside, ex);
-            return (TryReadBackup(), true);
-        }
+        var list = PrivateFile.Load(_path, Read,
+            (aside, ex) => _log.DeviceListUnreadable(_path, aside, ex),
+            backup => _log.DeviceListRestoredFromBackup(backup),
+            out var fromBackup);
+        return (list, fromBackup);
     }
-
-    private DeviceList? TryReadBackup()
-    {
-        var backup = _path + ".bak";
-        if (!File.Exists(backup)) return null;
-        try
-        {
-            var list = Read(backup);
-            _log.DeviceListRestoredFromBackup(backup);
-            return list;
-        }
-        catch (Exception ex) when (IsUnreadable(ex))
-        {
-            return null;
-        }
-    }
-
-    // A file whose contents can't be used. Any other failure to read it (locked, no permission, a
-    // disk error) is left to stop the start, with the file untouched.
-    private static bool IsUnreadable(Exception ex) => ex is JsonException or InvalidDataException or NotSupportedException;
 
     private static DeviceList Read(string path)
     {
@@ -156,38 +126,13 @@ public sealed class DeviceStore : IDisposable
 
     // ---------------------------------------------------------------- writing
 
-    // Write to devices.json.tmp, created readable by the hub only, flush it to disk, then swap it in
-    // (a rename keeps the new file's mode). A crash leaves the old file or the new one, never half of
-    // one. The previous version is kept as devices.json.bak.
-    private void Write(DeviceList list)
-    {
-        var temp = _path + ".tmp";
-        File.Delete(temp);   // one left by a crash could have any mode; a new file is owner-only
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = OwnerOnly;
-        using (var stream = new FileStream(temp, options))
-        {
-            JsonSerializer.Serialize(stream, list, HomeStore.FileJson);
-            stream.Flush(flushToDisk: true);
-        }
-        if (File.Exists(_path))
-        {
-            File.Replace(temp, _path, _path + ".bak", ignoreMetadataErrors: true);
-            Tighten(_path + ".bak");
-        }
-        else
-        {
-            File.Move(temp, _path);
-        }
-    }
+    // Owner-only and atomic; the previous version is kept as devices.json.bak.
+    private void Write(DeviceList list) => PrivateFile.Write(_path, list, HomeStore.FileJson);
 
     // A file with keys in it that someone else could read (copied in by hand, or kept from before):
     // make it the hub's only.
     private void Tighten(string path)
     {
-        if (OperatingSystem.IsWindows() || !File.Exists(path)) return;
-        if ((File.GetUnixFileMode(path) & ~OwnerOnly) == 0) return;
-        File.SetUnixFileMode(path, OwnerOnly);
-        _log.DeviceFileTightened(path);
+        if (PrivateFile.Tighten(path)) _log.DeviceFileTightened(path);
     }
 }

@@ -1,4 +1,5 @@
 using Hub.Core.Home;
+using Hub.Server.Accounts;
 using Hub.Server.Home;
 
 namespace Hub.Server.Api;
@@ -15,14 +16,17 @@ public sealed record SceneBody(string? Name, string? RoomId, IReadOnlyList<Scene
 /// <summary>A scene change: any of name, lights, or <c>capture: true</c> to re-save its lamps' light now.</summary>
 public sealed record SceneChange(string? Name, IReadOnlyList<SceneLight>? Lights, bool Capture = false);
 
-/// <summary>The home layout API: the whole layout, rooms, zones and scenes.</summary>
+/// <summary>
+/// The home layout API: the whole layout, rooms, zones and scenes. Seeing the layout and applying a scene
+/// are light control; every change needs a signed-in person.
+/// </summary>
 public static class HomeEndpoints
 {
     public static IEndpointRouteBuilder MapHomeApi(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api");
 
-        api.MapGet("/home", (HomeStore home) => home.Current);
+        api.MapGet("/home", (HomeStore home) => home.Current).RequireAuthorization(Policies.LightControl);
 
         // ---- Rooms ----
         var rooms = api.MapGroup("/rooms");
@@ -72,7 +76,8 @@ public static class HomeEndpoints
         scenes.MapPost("/{id}/activate", async (string id, Lamps lamps, CancellationToken ct) =>
             await lamps.ApplySceneAsync(id, ct) is { } results
                 ? TypedResults.Ok(results)
-                : ApiResults.NotFound("scene", id));
+                : ApiResults.NotFound("scene", id))
+            .RequireAuthorization(Policies.LightControl);
 
         return app;
     }
