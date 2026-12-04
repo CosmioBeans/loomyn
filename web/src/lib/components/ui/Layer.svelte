@@ -31,6 +31,8 @@
     lamp?: string;
     /** That light's perceived level, 0-1. */
     level?: number;
+    /** Over other overlays (the sign-in sheet, which can open over a dialog). */
+    above?: boolean;
   }
 
   let {
@@ -44,7 +46,8 @@
     children,
     footer,
     lamp,
-    level = 0
+    level = 0,
+    above = false
   }: Props = $props();
 
   const dataState = $derived(
@@ -108,11 +111,11 @@
   {@render header?.()}
 {/snippet}
 
-{#if scrim}<Scrim state={dataState} />{/if}
+{#if scrim}<Scrim state={dataState} {above} />{/if}
 <div
   {...props}
   bind:this={element}
-  class={['layer', kind, dragging && 'dragging', lamp && 'lit']}
+  class={['layer', kind, dragging && 'dragging', lamp && 'lit', above && 'above']}
   style:translate={offset > 0 ? `0 ${offset}px` : undefined}
   style:--layer-width={width}
   style:--lamp={lamp}
@@ -153,6 +156,9 @@
       var(--shadow-overlay),
       inset 0 0 0 1px var(--line);
     outline: none;
+  }
+  .layer.above {
+    z-index: 25;
   }
   /* Lit by a lamp: its pool falls from the top-left corner, behind everything, inside the edges. */
   .layer.lit {

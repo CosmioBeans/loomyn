@@ -49,10 +49,20 @@ sudo cp deploy/linux/loomyn.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now loomyn
 ```
 
-Open `http://<the hub's address>/`: the dashboard appears, with no lamps yet. The service unit runs
-the hub under its own locked account in systemd's sandbox. Its state folder, `/var/lib/loomyn`,
-holds your lamps and their keys (`devices.json`, readable by the hub only) and your rooms, names and
-scenes (`home.json`); its logs go to journald and `/var/log/loomyn`.
+Open `http://<the hub's address>/`. On the first visit the dashboard asks for the setup code, which
+the hub writes to its log at every start until the first account exists. Read it on the hub machine:
+
+```bash
+sudo journalctl -u loomyn | grep "setup code"
+```
+
+Then choose your name and a password (any password works). The dashboard opens, with no lamps yet.
+That browser stays signed in until you sign out, or until it goes 90 days unused.
+
+The service unit runs the hub under its own locked account in systemd's sandbox. Its state folder,
+`/var/lib/loomyn`, holds your lamps and their keys (`devices.json`, readable by the hub only), your
+rooms, names and scenes (`home.json`), and the accounts and signed-in browsers (`accounts.json`,
+`sessions.json`); its logs go to journald and `/var/log/loomyn`.
 
 ## 3. Put Loomyn's firmware on your bulbs
 
@@ -66,7 +76,8 @@ dashboard.
 ## 5. Use it
 
 - **Edit** (top left) sorts your lamps into rooms, renames them, and blinks one so you can tell which
-  bulb it is.
+  bulb it is. It asks you to sign in first.
+- Your name (top left, next to Edit) signs you out.
 - A lamp's name opens its controls: brightness, white from 1800 to 6500 K, or color.
 - A room's name opens the same controls for every lamp in the room at once.
 
@@ -74,8 +85,18 @@ dashboard.
 
 - **One hub per home.** Each bulb accepts one connection at a time, so two hubs fight over them.
 - **Block the bulbs' internet access** at your router: they don't need it.
-- **There is no sign-in yet.** Anyone on your network can change the lights. Don't open the hub to the
-  internet; reach it from outside through your own VPN.
+- **Who can do what.** Anyone on your network can see and switch the lamps; changing rooms, names,
+  scenes and devices needs a sign-in. To ask for a sign-in before the lamps too, add
+  `Hub__SignInForLightControl=true` to `/etc/loomyn/loomyn.env` (create it if it isn't there) and
+  run `sudo systemctl restart loomyn`.
+- **Forgot your password?** The link on the sign-in page writes a reset code to the hub's log, good
+  for 15 minutes: `sudo journalctl -u loomyn | grep "reset code"`.
+- **Opening the hub by name.** The hub answers to its IP address and to names ending in `.local`,
+  `.lan`, `.home.arpa` or `.internal`. For any other name, add it to `/etc/loomyn/loomyn.env`, such
+  as `Hub__AllowedHosts=lights.example.com` (several separated by `;`, or `*.example.com` for every
+  name under it), and restart the hub.
+- **Don't open the hub to the internet.** It serves plain HTTP. Reach it from outside through your
+  own VPN.
 - **Setup isn't encrypted.** A lamp's setup network is open, so your WiFi password and the lamp's key
   cross it unencrypted, and keys reach the hub over plain HTTP.
 - **Back up `/var/lib/loomyn`** and keep the copy as safe as a password: it holds your lamps' keys as

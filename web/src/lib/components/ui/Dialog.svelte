@@ -24,6 +24,10 @@
     /** Buttons along the bottom, e.g. Cancel and Save. */
     actions?: Snippet;
     onOpenChange?: (open: boolean) => void;
+    /** Over any other dialog that's open (the sign-in sheet, which can open over one). */
+    above?: boolean;
+    /** Where focus starts, when not the first field (the password, when the name is filled in). */
+    initialFocus?: () => HTMLElement | null | undefined;
     /** A lamp's light falling on the dialog (see Layer). */
     lamp?: string;
     level?: number;
@@ -38,6 +42,8 @@
     children,
     actions,
     onOpenChange,
+    initialFocus,
+    above = false,
     lamp,
     level
   }: Props = $props();
@@ -47,9 +53,11 @@
   // Open on the first field, its text selected, instead of on Close: a dialog with a field is
   // opened to type into it. Without a field, Bits UI's default (first focusable) applies.
   function focusFirstField(event: Event): void {
-    const field = content?.querySelector<HTMLElement>(
-      'input:not([disabled]), textarea:not([disabled]), [role="spinbutton"]'
-    );
+    const field =
+      initialFocus?.() ??
+      content?.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), [role="spinbutton"]'
+      );
     if (!field) return;
     event.preventDefault();
     field.focus();
@@ -65,7 +73,7 @@
   {/if}
   <Dialog.Portal>
     <Dialog.Overlay>
-      {#snippet child({ props })}<Scrim {props} />{/snippet}
+      {#snippet child({ props })}<Scrim {props} {above} />{/snippet}
     </Dialog.Overlay>
     <Dialog.Content bind:ref={content} onOpenAutoFocus={focusFirstField}>
       {#snippet child({ props })}
@@ -75,6 +83,7 @@
           {width}
           {lamp}
           {level}
+          {above}
           onDismiss={() => {
             // Bits UI calls onOpenChange only for closes it makes itself; a drag isn't one.
             open = false;

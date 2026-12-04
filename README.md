@@ -10,7 +10,7 @@ connection.
 Smart bulbs are supported today. Other devices are on the [roadmap](#roadmap).
 
 > **Early development.** Installing means building from source and setting devices up from a
-> terminal. The dashboard has no sign-in yet: see [security](#security).
+> terminal.
 
 ## How it works
 
@@ -33,6 +33,8 @@ The hub can also control bulbs still on their stock Tuya firmware, given each bu
   find it.
 - Lamp details open as a sheet on phones, a dialog on tablets and a side pane on wide screens.
 - Reconnects by itself and shows which lamps aren't answering.
+- Sign-in with a name and password. The first account is made with a setup code from the hub's
+  log, and a forgotten password is reset with a code written there too.
 - Labeled for screen readers, and follows the system's reduced-motion setting.
 
 ### Hub
@@ -96,10 +98,17 @@ To control bulbs that keep their stock firmware, see [stock bulbs](docs/guide/st
 
 ## Security
 
-- The dashboard and API have no sign-in yet. Anyone who can reach the hub can control the lamps and
-  add or remove devices. Keep the hub on the local network, and reach it from outside through a VPN.
-- The hub serves plain HTTP, so a key sent to it when adding a device crosses the network
-  unencrypted.
+- Changing rooms, lamps, scenes, devices and accounts needs a sign-in. Seeing and switching the
+  lamps doesn't, unless `Hub__SignInForLightControl` is `true`. Sign-in attempts are rate-limited,
+  and sessions end after 90 days unused.
+- Creating the first account and resetting a password take a code the hub writes to its log, so
+  only someone who can read the log can do either.
+- The hub answers only to an IP address, `localhost`, names ending in `.local`, `.lan`,
+  `.home.arpa` or `.internal`, and the names listed in `Hub__AllowedHosts`. It refuses changes that
+  a browser says come from another site.
+- The hub serves plain HTTP, so passwords, session cookies and the keys sent when adding a device
+  cross the network unencrypted. Keep the hub on the local network, and reach it from outside
+  through a VPN.
 - A lamp's setup network is open. During setup, the WiFi password and the lamp's key cross it
   unencrypted.
 - Lamps accept only requests signed with their own key. The hub keeps the keys in `devices.json` in
@@ -108,10 +117,15 @@ To control bulbs that keep their stock firmware, see [stock bulbs](docs/guide/st
 
 ## API
 
-All endpoints take and return JSON.
+All endpoints take and return JSON. Changes need a session cookie from `POST /api/session`;
+seeing and switching the lamps don't, unless `Hub__SignInForLightControl` is `true`.
 
 | Endpoint | Purpose |
 |---|---|
+| `GET`, `POST`, `DELETE /api/session` | Who is signed in; sign in; sign out |
+| `POST /api/setup` | The first account, with the setup code from the hub's log |
+| `POST /api/password-reset`, `POST /api/password-reset/complete` | A reset code written to the hub's log; a new password with it |
+| `/api/accounts`, `/api/sessions`, `PUT /api/account/password` | People, signed-in browsers, your own password |
 | `GET /api/lamps`, `GET /api/lamps/{id}` | Lamps with their current state |
 | `POST /api/lamps/{id}/command`, `POST /api/lamps/command` | Commands to one lamp, or to lamps, a room, a zone or the home |
 | `POST /api/lamps/{id}/identify` | Blink a lamp |
@@ -147,8 +161,8 @@ checks on every push.
 
 ## Roadmap
 
-- Sign-in for the dashboard
-- A Docker image and a first-run wizard
+- A Docker image
+- Settings in the dashboard: people, signed-in browsers, passwords, and sign-in for the lamps
 - Finding, adding and updating devices from the dashboard
 - Scene and zone screens in the dashboard
 - A `loomyn` command-line tool for flashing and setup

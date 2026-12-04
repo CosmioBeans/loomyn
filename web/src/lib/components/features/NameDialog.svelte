@@ -63,6 +63,6 @@
   </form>
   {#snippet actions()}
     <Button variant="plain" onclick={() => (open = false)}>Cancel</Button>
-    <Button type="submit" form="{id}-form" disabled={saving}>{confirmLabel}</Button>
+    <Button type="submit" form="{id}-form" busy={saving} busyLabel="Saving…">{confirmLabel}</Button>
   {/snippet}
 </Dialog>

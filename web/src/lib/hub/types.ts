@@ -96,4 +96,25 @@ export interface Problem {
   detail?: string;
   status?: number;
   errors?: Record<string, string[]>;
+  /** Seconds to wait after too many tries (429). */
+  retryAfter?: number;
+}
+
+/** A person who can sign in (decision 0015). */
+export interface Account {
+  id: string;
+  name: string;
+  created: string;
+  passwordChanged: string | null;
+}
+
+/** This browser's session, and what the dashboard needs to know before anyone signs in. */
+export interface SessionInfo {
+  signedIn: boolean;
+  /** No account yet: the first one is made with the setup code from the hub's log. */
+  setupNeeded: boolean;
+  /** Seeing and switching the lamps works without signing in (Hub:SignInForLightControl off). */
+  lightControlOpen: boolean;
+  account: Account | null;
+  sessionId: string | null;
 }

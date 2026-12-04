@@ -6,6 +6,7 @@ import type {
   Problem,
   Room,
   Scene,
+  SessionInfo,
   Zone
 } from './types';
 
@@ -25,6 +26,16 @@ export class HubError extends Error {
     return this.status === 502;
   }
 
+  /** The hub wants someone signed in first (or the name and password didn't match). */
+  get signInNeeded(): boolean {
+    return this.status === 401;
+  }
+
+  /** Too many tries: how many seconds to wait. */
+  get retryAfter(): number | undefined {
+    return this.status === 429 ? (this.problem?.retryAfter ?? 60) : undefined;
+  }
+
   /** The hub's message for one field of a request it refused (e.g. "name": "already used"). */
   fieldError(field: string): string | undefined {
     return this.problem?.errors?.[field]?.[0];
@@ -33,9 +44,30 @@ export class HubError extends Error {
   /** The most useful single sentence about what went wrong. */
   get explanation(): string {
     const fields = Object.values(this.problem?.errors ?? {}).flat();
+    if (this.status === 429 && this.problem?.detail)
+      return `${this.message} ${this.problem.detail}`;
     return fields[0] ?? this.problem?.detail ?? this.message;
   }
 }
+
+/**
+ * Called when the hub answers 401 to a request that needs someone signed in: it opens the sign-in
+ * sheet and resolves true once someone has signed in, and the request is then sent once more (so
+ * the change that was being made goes through); false to give up.
+ */
+export type SignInHandler = () => Promise<boolean>;
+let signInHandler: SignInHandler | undefined;
+
+/** Set (or clear) what happens when a request needs a sign-in. */
+export function onSignInNeeded(handler: SignInHandler | undefined): void {
+  signInHandler = handler;
+}
+
+interface RequestOptions {
+  /** Signing in itself: a 401 is the answer (wrong name or password), never a reason to ask. */
+  open?: boolean;
+}
+const OPEN: RequestOptions = { open: true };
 
 /**
  * How long a request may take, answer included, before it counts as lost (HubError status 0).
@@ -44,7 +76,23 @@ export class HubError extends Error {
  */
 export const REQUEST_TIMEOUT_MS = 20_000;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {}
+): Promise<T> {
+  try {
+    return await send<T>(method, path, body);
+  } catch (error) {
+    if (options.open || !(error instanceof HubError) || !error.signInNeeded || !signInHandler)
+      throw error;
+    if (!(await signInHandler())) throw error;
+    return send<T>(method, path, body);
+  }
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   let text: string;
   try {
@@ -148,7 +196,25 @@ export const api = {
   deleteZone: (zoneId: string) => request<undefined>('DELETE', at('/api/zones', zoneId)),
 
   /** Every lamp id, in the new order. */
-  orderLamps: (lampIds: string[]) => request<string[]>('PUT', '/api/lamps/order', { ids: lampIds })
+  orderLamps: (lampIds: string[]) => request<string[]>('PUT', '/api/lamps/order', { ids: lampIds }),
+
+  // ---- Signing in (decision 0015). These never open the sign-in sheet. ----
+
+  /** Whether this browser is signed in, and whether the hub still needs its first account. */
+  session: () => request<SessionInfo>('GET', '/api/session', undefined, OPEN),
+  /** A wrong name or password is a 401; too many tries a 429. */
+  signIn: (name: string, password: string) =>
+    request<SessionInfo>('POST', '/api/session', { name, password }, OPEN),
+  signOut: () => request<undefined>('DELETE', '/api/session', undefined, OPEN),
+  /** The first account, with the setup code from the hub's log; signs it in. */
+  setUp: (code: string, name: string, password: string) =>
+    request<SessionInfo>('POST', '/api/setup', { code, name, password }, OPEN),
+  /** Writes a reset code for that account to the hub's log (if the account exists). */
+  askForResetCode: (name: string) =>
+    request<{ detail: string }>('POST', '/api/password-reset', { name }, OPEN),
+  /** Sets a new password with the reset code, and signs in. */
+  resetPassword: (name: string, code: string, password: string) =>
+    request<SessionInfo>('POST', '/api/password-reset/complete', { name, code, password }, OPEN)
 };
 
 /** A list with the items at two places swapped. */

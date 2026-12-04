@@ -8,12 +8,19 @@
     props?: Record<string, unknown>;
     /** "open" or "closed", when the scrim belongs to content that has no overlay part. */
     state?: string;
+    /** Over other overlays (the sign-in sheet, which can open over a dialog). */
+    above?: boolean;
   }
 
-  let { props = {}, state }: Props = $props();
+  let { props = {}, state, above = false }: Props = $props();
 </script>
 
-<div {...props} class="scrim" data-state={state ?? props['data-state']} aria-hidden="true"></div>
+<div
+  {...props}
+  class={['scrim', above && 'above']}
+  data-state={state ?? props['data-state']}
+  aria-hidden="true"
+></div>
 
 <style>
   .scrim {
@@ -21,6 +28,9 @@
     inset: 0;
     z-index: 20;
     background: var(--scrim);
+  }
+  .scrim.above {
+    z-index: 25;
   }
   .scrim[data-state='open'] {
     animation: fade-in var(--dur-bloom) var(--ease-out);

@@ -13,6 +13,8 @@ html {
   /* Thin scrollbars that recede: a control gray on nothing. */
   scrollbar-width: thin;
   scrollbar-color: var(--control-hover) transparent;
+  /* A field brought into view by focus or a jump keeps some room from the window's edges. */
+  scroll-padding-block: var(--s-5);
 }
 
 body {
@@ -36,6 +38,21 @@ textarea {
 img,
 svg {
   display: block;
+}
+
+/* Links in text: ink-1 with a quiet underline that brightens on hover. */
+a {
+  color: var(--ink-1);
+  text-decoration-line: underline;
+  text-decoration-color: var(--ink-3);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-state) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
 :focus-visible {

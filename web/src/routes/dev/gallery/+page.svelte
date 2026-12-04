@@ -18,6 +18,11 @@
     Switch,
     TemperatureSlider,
     TextField,
+    PasswordField,
+    SetupCodeField,
+    StepPage,
+    groupedCode,
+    shortCode,
     toasts,
     motionSetting,
     setMotionSetting,
@@ -136,6 +141,42 @@
   ];
   const roomName = (value: string): string =>
     rooms.find((r) => r.value === value)?.label ?? 'no room';
+
+  // ---- Buttons ----
+  let saving = $state(false);
+  function save(): void {
+    saving = true;
+    setTimeout(() => (saving = false), 1600);
+  }
+
+  // ---- Sign-in parts ----
+  let password = $state('');
+  let newPassword = $state('');
+  let code = $state('');
+  let wrongCode = $state('4827195306');
+  let stepIndex = $state(0);
+  let stepBack = $state(false);
+  let stepName = $state('');
+  let stepBusy = $state(false);
+  let stepError = $state<string | undefined>(undefined);
+  function nextStep(): void {
+    if (stepIndex === 0) {
+      stepError = shortCode(code);
+      if (stepError) return;
+      stepBack = false;
+      stepIndex = 1;
+      return;
+    }
+    stepBusy = true;
+    setTimeout(() => {
+      stepBusy = false;
+      toasts.show(`Set up as ${stepName.trim() || 'Cameron'}`);
+    }, 1200);
+  }
+  function previousStep(): void {
+    stepBack = true;
+    stepIndex = 0;
+  }
 
   // ---- Overlays and toasts ----
   const warmLight = $derived(toCss(lightColor(warm)));
@@ -452,17 +493,39 @@
   <section class="part" aria-labelledby="g-button">
     <div class="part-head">
       <h2 id="g-button">Button</h2>
-      <p>Quiet for actions, plain for low emphasis. No pills, no borders.</p>
+      <p>
+        One primary per screen, quiet for actions, plain for low emphasis, danger to confirm
+        something destructive. Busy keeps the width and shows the verb.
+      </p>
     </div>
     <div class="stack">
-      <div class="row">
-        <Button variant="plain">Cancel</Button>
+      <div class="row tight">
+        <Button variant="primary">Sign in</Button>
+        <Button>Rename</Button>
+        <Button variant="plain">Not now</Button>
         <Button variant="danger">Remove lamp</Button>
-        <Button disabled>Disabled</Button>
       </div>
-      <div class="row">
+      <div class="row tight">
+        <Button variant="primary" busy={saving} busyLabel="Saving…" onclick={save}>Save</Button>
+        <Button busy={saving} busyLabel="Saving…" onclick={save}>Save</Button>
+        <span class="caption">Press either: busy for a moment</span>
+      </div>
+      <div class="row tight">
+        <Button variant="primary" disabled>Sign in</Button>
+        <Button disabled>Rename</Button>
+        <Button variant="plain" disabled>Not now</Button>
+        <Button variant="danger" disabled>Remove lamp</Button>
+      </div>
+      <div class="explained">
+        <Button explained>Update all</Button>
+        <span class="caption">
+          Every lamp is up to date. (Still focusable, so this can be read.)
+        </span>
+      </div>
+      <div class="row tight">
         <IconButton glyph="more" label="More options" />
         <IconButton glyph="chevron-down" label="Show more" variant="quiet" />
+        <IconButton glyph="more" label="Menu, an update is waiting" waiting />
         <IconButton glyph="close" label="Close" />
         <IconButton glyph="close" label="Close (disabled)" disabled />
       </div>
@@ -481,6 +544,70 @@
       <TextField label="Empty, with a placeholder" placeholder="e.g. Reading lamp" />
       <TextField label="With an error" value="" error="A lamp needs a name." />
       <TextField label="Disabled" value="Porch" disabled />
+    </div>
+  </section>
+
+  <section class="part" aria-labelledby="g-sign-in">
+    <div class="part-head">
+      <h2 id="g-sign-in">Password and code</h2>
+      <p>
+        Passwords have no rules and no limit; Show reveals one. Codes from the hub's log take digits
+        only, pasted with or without dashes.
+      </p>
+    </div>
+    <div class="stack">
+      <div class="fields">
+        <PasswordField bind:value={password} />
+        <PasswordField
+          label="New password"
+          autocomplete="new-password"
+          bind:value={newPassword}
+          hint="Any password works. Your browser can suggest one."
+        />
+        <PasswordField label="With an error" error="That name and password don't match." />
+        <PasswordField label="Disabled" value="lights" disabled />
+      </div>
+      <div class="row tight codes">
+        <div class="labeled">
+          <SetupCodeField label="Setup code" bind:value={code} hint="In the hub's log." />
+          <span class="caption">Value: {code === '' ? 'empty' : groupedCode(code)}</span>
+        </div>
+        <SetupCodeField label="With an error" bind:value={wrongCode} error={shortCode(wrongCode)} />
+        <SetupCodeField label="Disabled" value="482719530644" disabled />
+      </div>
+    </div>
+  </section>
+
+  <section class="part" aria-labelledby="g-step">
+    <div class="part-head">
+      <h2 id="g-step">Step page</h2>
+      <p>
+        First run, signing in and resetting a password. One headline, one sentence, the fields, one
+        primary button. Enter sends it; a new step slides in and takes focus.
+      </p>
+    </div>
+    <div class="step-frame">
+      <StepPage
+        step={stepIndex === 0 ? 'code' : 'account'}
+        progress="Step {stepIndex + 1} of 2"
+        title={stepIndex === 0 ? 'Set up this hub' : 'Your name and a password'}
+        lede={stepIndex === 0
+          ? "Type the setup code from the hub's log. It proves you can reach the hub."
+          : "You'll sign in with these to change lamps and rooms."}
+        action={stepIndex === 0 ? 'Continue' : 'Set up'}
+        busyAction="Setting up…"
+        busy={stepBusy}
+        back={stepIndex === 0 ? undefined : { label: 'Setup code', onclick: previousStep }}
+        reverse={stepBack}
+        onsubmit={nextStep}
+      >
+        {#if stepIndex === 0}
+          <SetupCodeField label="Setup code" bind:value={code} error={stepError} />
+        {:else}
+          <TextField label="Name" bind:value={stepName} autocomplete="username" />
+          <PasswordField label="Password" autocomplete="new-password" />
+        {/if}
+      </StepPage>
     </div>
   </section>
 
@@ -719,6 +846,7 @@
   }
   .stack {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s-5);
   }
   .labeled {
@@ -728,6 +856,25 @@
   }
   .motion {
     margin-top: var(--s-5);
+  }
+  .row.tight {
+    gap: var(--s-3);
+  }
+  .row.codes {
+    align-items: start;
+    gap: var(--s-5);
+  }
+  .explained {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+  }
+  .step-frame {
+    max-width: 36rem;
+    border-radius: var(--r-overlay);
+    background: var(--room);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .labeled.wide {
     justify-items: stretch;

@@ -9,13 +9,17 @@
   On first load the lamps light up one after another (the --stagger token).
   Edit (next to the wordmark) switches the rooms to editing: add, rename, sort and delete rooms;
   rename, sort and move lamps; blink a lamp to find which bulb it is. Changes save as they're made.
+  Editing needs someone signed in: Edit asks first. The person's name opens Sign out.
+  A hub with no account yet sends people to set it up; one that keeps the lamps behind a sign-in
+  sends them to sign in.
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { fade } from 'svelte/transition';
   import { SvelteSet } from 'svelte/reactivity';
-  import { pushState, replaceState } from '$app/navigation';
+  import { goto, pushState, replaceState } from '$app/navigation';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import {
     LampDetail,
@@ -34,8 +38,10 @@
     desktop,
     Dialog,
     IconButton,
+    Menu,
     movementMs,
     reducedMotion,
+    toasts,
     tokenMs,
     type SelectOption
   } from '#lib/components/ui/index.js';
@@ -43,6 +49,7 @@
     api,
     hub,
     moved,
+    session,
     swapped,
     type BulbCommand,
     type LampView,
@@ -54,6 +61,30 @@
   const house = hub.state;
 
   $effect(() => hub.connect());
+
+  // ---- Who's signed in ----
+  $effect(() => {
+    session.load().catch(() => {
+      // The hub isn't answering; the connection line says so.
+    });
+  });
+  // No account yet: set the hub up. Lamps behind a sign-in, and nobody signed in: sign in. (Not
+  // while the sign-in sheet is open over the screen.)
+  $effect(() => {
+    if (session.info?.setupNeeded) void goto(resolve('/setup'), { replaceState: true });
+    else if (session.locked && !session.asking)
+      void goto(resolve('/sign-in'), { replaceState: true });
+  });
+
+  async function signOut(): Promise<void> {
+    try {
+      await session.signOut();
+      setEditing(false);
+      toasts.show('Signed out');
+    } catch {
+      toasts.error("Couldn't sign out", { detail: 'The hub may be unreachable. Try again.' });
+    }
+  }
 
   // ---- A lamp's or a room's detail ----
   const openId = $derived(page.state.lamp ?? null);
@@ -210,6 +241,18 @@
     switched = true;
   }
 
+  /** Edit asks for a sign-in first, over the screen. */
+  async function startEditing(): Promise<void> {
+    if (!session.signedIn && !(await session.requestSignIn('Sign in to edit rooms and lamps.')))
+      return;
+    setEditing(true);
+  }
+
+  // Signed out while editing (the sheet closed without signing in): back to the lamps.
+  $effect(() => {
+    if (editing && session.info && !session.signedIn && !session.asking) setEditing(false);
+  });
+
   // One name dialog for every "name this" question; what it saves depends on who asked.
   interface NameQuestion {
     title: string;
@@ -348,11 +391,26 @@
   <aside class="rail">
     <div class="brand">
       <span class="wordmark">Loomyn</span>
-      {#if house.ready && total > 0}
-        <Button variant="plain" onclick={() => setEditing(!editing)}>
-          {editing ? 'Done' : 'Edit'}
-        </Button>
-      {/if}
+      <div class="brand-actions">
+        {#if house.ready && total > 0}
+          <Button
+            variant="plain"
+            onclick={() => (editing ? setEditing(false) : void startEditing())}
+          >
+            {editing ? 'Done' : 'Edit'}
+          </Button>
+        {/if}
+        {#if session.signedIn && session.name}
+          <Menu
+            label="Signed in as {session.name}"
+            entries={[{ id: 'sign-out', label: 'Sign out', onSelect: () => void signOut() }]}
+          >
+            {#snippet trigger(props)}
+              <Button {...props} variant="plain" class="account">{session.name}</Button>
+            {/snippet}
+          </Menu>
+        {/if}
+      </div>
     </div>
 
     {#if house.ready}
@@ -561,9 +619,10 @@
     padding: max(var(--s-4), env(safe-area-inset-top)) clamp(var(--s-4), 5vw, var(--s-6))
       calc(var(--dock-height) + var(--s-6) + env(safe-area-inset-bottom));
   }
-  /* Toasts sit above the dock. */
+  /* Toasts sit above the dock, and a focused field scrolls clear of it. */
   :global(:root:has(.dock)) {
     --toast-offset: var(--dock-height, 68px);
+    scroll-padding-bottom: calc(68px + var(--s-5) + env(safe-area-inset-bottom));
   }
 
   .brand {
@@ -571,6 +630,21 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-4);
+  }
+  .brand-actions {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  /* A long name gives way: it ends in an ellipsis instead of pushing Edit out. */
+  .brand-actions :global(.account) {
+    min-width: 0;
+    max-width: 9rem;
+  }
+  .brand-actions :global(.account .label) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .wordmark {
     font-size: var(--text-body);
@@ -724,6 +798,7 @@
     }
     :global(:root:has(.dock)) {
       --toast-offset: 0px;
+      scroll-padding-bottom: var(--s-5);
     }
     .dock {
       display: none;

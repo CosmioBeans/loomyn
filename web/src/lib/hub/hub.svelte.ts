@@ -2,6 +2,7 @@ import { dev } from '$app/env';
 import { toasts } from '../components/ui/toasts.svelte';
 import { api, HubError } from './api';
 import { latestOnly, mergeCommands } from './commands';
+import { session } from './session.svelte';
 import { HubState } from './state.svelte';
 import { sceneCommand } from './scenes';
 import type { BulbCommand, HomeLayout, LampTarget, LampView, Scene } from './types';
@@ -220,8 +221,14 @@ class Hub {
     source.addEventListener('ping', heard);
     source.addEventListener('error', () => {
       this.state.connection = 'offline';
-      // The browser retries a dropped stream by itself; one the hub refused stays closed.
-      if (source.readyState === EventSource.CLOSED) this.#retry();
+      // The browser retries a dropped stream by itself; one the hub refused stays closed. Refused
+      // may mean the lamps need a sign-in now: asking again lets the screen send people to sign in.
+      if (source.readyState === EventSource.CLOSED) {
+        this.#retry();
+        session.load().catch(() => {
+          // The hub isn't answering at all; the retries carry on.
+        });
+      }
     });
     this.#watchdog ??= setInterval(() => this.#checkSilence(), 5000);
   }

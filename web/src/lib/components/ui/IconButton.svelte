@@ -1,6 +1,7 @@
 <!--
   A button showing only a glyph. The label is required: it is the accessible name.
-  44px square; "plain" (default) sits on any surface, "quiet" has a room-2 fill.
+  44px square; "plain" (default) sits on any surface, "quiet" has a control fill. `waiting` adds a
+  small dot when something behind it needs attention (an update, say); say so in the label too.
 -->
 <script lang="ts">
   import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -11,12 +12,14 @@
     glyph: GlyphName;
     label: string;
     variant?: 'plain' | 'quiet';
+    waiting?: boolean;
   }
 
   let {
     glyph,
     label,
     variant = 'plain',
+    waiting = false,
     type = 'button',
     class: className,
     ...rest
@@ -25,10 +28,12 @@
 
 <button {...rest} {type} class={['icon-button', variant, className]} aria-label={label}>
   <Glyph name={glyph} />
+  {#if waiting}<span class="dot" aria-hidden="true"></span>{/if}
 </button>
 
 <style>
   .icon-button {
+    position: relative;
     display: inline-grid;
     place-items: center;
     flex: none;
@@ -44,11 +49,22 @@
       transform var(--dur-press) var(--ease-out);
   }
   .icon-button:active:not(:disabled) {
-    transform: scale(0.94);
+    transform: scale(0.97);
+    background: var(--press);
   }
   .icon-button:disabled {
     cursor: not-allowed;
-    opacity: 0.4;
+    color: var(--ink-off);
+  }
+  .dot {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--r-indicator);
+    background: var(--ink-1);
+    box-shadow: 0 0 0 2px var(--room);
   }
   .plain {
     background: transparent;

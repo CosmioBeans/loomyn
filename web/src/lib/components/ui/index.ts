@@ -12,6 +12,13 @@ export { default as SwatchGroup } from './SwatchGroup.svelte';
 export { default as Switch } from './Switch.svelte';
 export { default as TemperatureSlider } from './TemperatureSlider.svelte';
 export { default as TextField } from './TextField.svelte';
+export { default as PasswordField } from './PasswordField.svelte';
+export { default as SetupCodeField } from './SetupCodeField.svelte';
+export { codeDigits, groupedCode, shortCode } from './codes';
+export { default as FormError } from './FormError.svelte';
+
+// Pages
+export { default as StepPage } from './StepPage.svelte';
 
 // Overlays (sheets on phones)
 export { default as ConfirmDialog } from './ConfirmDialog.svelte';
